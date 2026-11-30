@@ -63,7 +63,7 @@ GET   /api/workspaces/<slug>/projects/<project-id>/github/state-automation/   pr
 PATCH /api/workspaces/<slug>/projects/<project-id>/github/state-automation/   project admins; partial body
 ```
 
-Before the first `PATCH`, `GET` returns `enabled: false`, the defaults above and `id: null`. The first `PATCH` creates the row from those defaults and applies the body. Errors are `400` with field errors: unknown keys, a state that is not a live non-triage state of this project, a bad `merge_rule`, a `target_branch` longer than 255 characters or containing whitespace or `..`. Guests and non-members get `403`.
+Before the first `PATCH`, `GET` returns `enabled: false`, the defaults above and `id: null`. The first `PATCH` creates the row from those defaults and applies the body. Errors are `400` with field errors: unknown keys, a state that is not a live non-triage state of this project, a bad `merge_rule`, a `target_branch` longer than 255 characters or containing whitespace or `..`. Guests and non-members get `403`; a request without a session gets `401`.
 
 ## Product decisions (D1–D10)
 
@@ -85,7 +85,7 @@ Before the first `PATCH`, `GET` returns `enabled: false`, the defaults above and
 - **State change**: the item's state, its automatic time-tracking session (opened when it enters a started state, closed when it leaves), and Plane's normal state activity and notification, by the D7 actor. The activity's `comment` is `updated the state via GitHub PR #17 to` (followed by the new state, as for every state activity) for PR and review events (`requested_data` carries `github_pr: {repo, number}`); a branch linked from Plane is attributed to the user who did it, with no suffix.
 - **Actor (D7)**: a GitHub user counts when an `Account(provider="github")` links their numeric GitHub id to an active Plane user who is an active member of the item's workspace.
 - **Merge comment** (`external_source="github"`, `external_id="pr-merged:<owner/repo>#<n>"`, once per item): `<a href="…/pull/17">PR #17</a> merged into <code>main</code> by octocat (1 of 2)`. Written only when the item's project has automation on.
-- **Review copy** (`external_id="review:<review-id>"`, once per item): "Changes requested by **reviewer** on PR #N" linked to the review, the review summary, then each inline comment as `path:line` + text. Inline comments come from `GET /repos/{owner}/{repo}/pulls/{n}/reviews/{id}/comments` (first 100). If that call fails, the comment still has the summary and link and says the inline comments could not be loaded; there is no retry. Its author is the reviewer's Plane user if linked, else the D7 chain.
+- **Review copy** (`external_id="review:<review-id>"`, once per item): "Changes requested by **reviewer** on PR #N" linked to the review, the review summary, then each inline comment as `path:line` + text. Inline comments come from `GET /repos/{owner}/{repo}/pulls/{n}/reviews/{id}/comments` (first 100; when there are 100, the comment ends with "…and more comments on GitHub."). If that call fails, the comment still has the summary and link and says the inline comments could not be loaded; there is no retry. Its author is the reviewer's Plane user if linked, else the D7 chain.
 - Every string from GitHub is HTML-escaped before it is put in a comment, and only `https://` links are kept.
 
 ## Known limits

@@ -51,6 +51,8 @@ paths:
                 merge_rule: all_linked
                 target_branch: ""
                 updated_at: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
     patch:
@@ -86,6 +88,8 @@ paths:
                   - Must be a state of this project.
                 unknown:
                   - Unknown field.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
 components:
@@ -95,6 +99,17 @@ components:
       in: cookie
       name: session-id
   responses:
+    Unauthorized:
+      description: No session.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: string
+          example:
+            detail: Authentication credentials were not provided.
     Forbidden:
       description: Not a project admin (PATCH), a guest, or not a member.
       content:

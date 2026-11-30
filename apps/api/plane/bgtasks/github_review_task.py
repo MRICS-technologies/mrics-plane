@@ -15,7 +15,7 @@ from html import escape
 from celery import shared_task
 from django.db import transaction
 
-from plane.services.github.client import GitHubClient
+from plane.services.github.client import MAX_REVIEW_COMMENTS, GitHubClient
 from plane.services.github.state_automation import (
     branch_link_for,
     create_github_comment,
@@ -48,6 +48,9 @@ def review_comment_html(reviewer_login, pr_number, review_url, body, inline_comm
             text = "<br>".join(escape(row) for row in str(comment.get("body") or "").splitlines())
             items.append(f"<li><p><code>{escape(where)}</code> {text}</p></li>")
         parts.append(f"<ul>{''.join(items)}</ul>")
+        if len(inline_comments) >= MAX_REVIEW_COMMENTS:
+            # Only the first page is fetched; GitHub does not say how many more.
+            parts.append("<p>…and more comments on GitHub.</p>")
     elif inline_comments is None:
         parts.append("<p>Inline comments could not be loaded from GitHub; open the review to read them.</p>")
     return "".join(parts)

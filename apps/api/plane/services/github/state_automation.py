@@ -361,7 +361,7 @@ def _merge_comment(issue, actor_id, repo, pr, base_ref):
     links = IssueGitLink.objects.filter(issue_id=issue.id, kind="pr", state__in=("open", "merged"))
     total = links.count()
     merged = links.filter(state="merged").count()
-    pr_link = https_link(pr.get("html_url"), f"PR #{pr['number']}")
+    pr_link = https_link(pr.get("html_url"), f"PR #{int(pr['number'])}")
     text = f"{pr_link} merged into <code>{escape(base_ref)}</code>"
     merged_by = (pr.get("merged_by") or {}).get("login")
     if merged_by:

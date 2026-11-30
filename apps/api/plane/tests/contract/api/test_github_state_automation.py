@@ -1343,6 +1343,16 @@ class TestReviewCopyTask:
         )
 
     @pytest.mark.django_db
+    def test_case_26a_inline_comments_past_the_cap_are_pointed_to_on_github(self, issue):
+        from plane.services.github.client import MAX_REVIEW_COMMENTS
+
+        inline = [{"path": "a.py", "line": n, "body": "Fix."} for n in range(1, MAX_REVIEW_COMMENTS + 1)]
+        _copy_review([issue.id], inline=inline)
+        html = _comments(issue)[0].comment_html
+        assert html.count("<li>") == MAX_REVIEW_COMMENTS
+        assert html.endswith("</ul><p>…and more comments on GitHub.</p>")
+
+    @pytest.mark.django_db
     def test_case_26a_github_fetch_error_copies_summary_and_link_once(self, issue):
         import requests
 
@@ -1546,6 +1556,13 @@ class TestStateAutomationSettingsAPI:
     def test_guest_cannot_read(self, api_client, workspace, project, states):
         client = _join(api_client, workspace, project, role=5)
         assert client.get(_settings_url(workspace.slug, project.id)).status_code == 403
+
+    @pytest.mark.django_db
+    def test_anonymous_request_is_a_401(self, api_client, workspace, project, states):
+        url = _settings_url(workspace.slug, project.id)
+        assert api_client.get(url).status_code == 401
+        assert api_client.patch(url, {"enabled": True}, format="json").status_code == 401
+        assert not GithubStateAutomation.objects.exists()
 
     @pytest.mark.django_db
     def test_outsider_can_neither_read_nor_change(self, api_client, workspace, project, states):
