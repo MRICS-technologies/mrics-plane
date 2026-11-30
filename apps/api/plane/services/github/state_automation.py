@@ -8,9 +8,21 @@
 dataclasses, no ORM. See docs/github-integration/state-automation.md.
 """
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
+from html import escape
+
+from django.db import transaction
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+from plane.bgtasks.issue_activities_task import issue_activity
+from plane.db.models import Account, Issue, IssueActivity, IssueComment, State
+from plane.db.models.integration.github_sync import GithubStateAutomation, IssueGitLink
+from plane.db.models.time_tracking import auto_state_actor_id, lock_issue_for_transition, sync_auto_state_worklog
 
 # Forward order by group, then `sequence` inside a group. Completed and
 # cancelled items are never moved (humans win, D6).
@@ -149,3 +161,243 @@ def decide_transition(current, event, settings, context):
     if rule not in _BACKWARD_RULES and _rank(target) <= _rank(current):
         return None
     return Transition(field, target)
+
+
+# ---------------------------------------------------------------------------
+# DB side: load the dataclasses, apply a decision to a locked item.
+# Everything below runs inside the caller's transaction.
+# ---------------------------------------------------------------------------
+
+TARGET_FIELDS = ("branch_linked", "ready_for_review", "changes_requested", "approved", "merged")
+SKIPPED_NOTE = "GitHub automation skipped: the target state was deleted"
+
+
+def _state_info(state, project_id):
+    return StateInfo(
+        id=state.id,
+        group=state.group,
+        sequence=state.sequence,
+        missing=state.deleted_at is not None or state.project_id != project_id or state.group == "triage",
+    )
+
+
+def load_settings(project_id):
+    """The project's settings; no row means automation is off (D1)."""
+    row = GithubStateAutomation.objects.filter(project_id=project_id).first()
+    if row is None:
+        return AutomationSettings()
+    ids = {field: getattr(row, f"{field}_state_id") for field in TARGET_FIELDS}
+    # all_state_objects: a soft-deleted target must be seen to be reported.
+    states = {state.id: state for state in State.all_state_objects.filter(pk__in=[i for i in ids.values() if i])}
+    targets = {
+        field: _state_info(states[state_id], project_id) if state_id in states else None
+        for field, state_id in ids.items()
+    }
+    return AutomationSettings(
+        enabled=row.enabled, merge_rule=row.merge_rule, target_branch=row.target_branch, **targets
+    )
+
+
+def resolve_actor(issue, github_user_ids, branch_link=None):
+    """D7: the first GitHub user (by numeric id) whose linked Plane account is
+    an active member of the item's workspace, else the branch link's creator,
+    else the item's creator."""
+    for github_id in github_user_ids:
+        if not github_id:
+            continue
+        user_id = (
+            Account.objects.filter(
+                provider="github",
+                provider_account_id=str(github_id),
+                user__is_active=True,
+                user__member_workspace__workspace_id=issue.workspace_id,
+                user__member_workspace__is_active=True,
+                user__member_workspace__deleted_at__isnull=True,
+            )
+            .values_list("user_id", flat=True)
+            .first()
+        )
+        if user_id:
+            return user_id
+    linker_id = branch_link.created_by_id if branch_link else None
+    return auto_state_actor_id(issue, linker_id) or issue.created_by_id
+
+
+def branch_link_for(issue_id, repo, head_ref):
+    if not head_ref:
+        return None
+    return IssueGitLink.objects.filter(issue_id=issue_id, github_repo=repo, kind="branch", ref=head_ref).first()
+
+
+def lock_live_item(issue_id):
+    """The row-locked item, or None if it is deleted or archived (case 28)."""
+    try:
+        issue = lock_issue_for_transition(issue_id)
+    except Issue.DoesNotExist:
+        return None
+    return None if issue.archived_at else issue
+
+
+def move(issue, event, settings, context, actor_id, transition_at, github_pr=None):
+    """Decide on the locked item's current state and apply it: state, auto
+    worklog, and Plane's state activity once the transaction commits."""
+    current = _state_info(issue.state, issue.project_id) if issue.state_id else None
+    transition = decide_transition(current, event, settings, context)
+    if transition is None:
+        return None
+    if transition.state.missing:
+        # Case 9: forget the target and say so once on the item.
+        GithubStateAutomation.objects.filter(
+            project_id=issue.project_id, **{f"{transition.rule}_state_id": transition.state.id}
+        ).update(**{f"{transition.rule}_state": None, "updated_at": timezone.now()})
+        IssueActivity.objects.create(
+            issue_id=issue.id,
+            project_id=issue.project_id,
+            workspace_id=issue.workspace_id,
+            actor_id=actor_id,
+            verb="updated",
+            field="github",
+            comment=SKIPPED_NOTE,
+            epoch=int(timezone.now().timestamp()),
+        )
+        return None
+
+    old_state_id = issue.state_id
+    issue.state_id = transition.state.id
+    issue.save(update_fields=["state", "updated_at"])
+    sync_auto_state_worklog(
+        issue=issue,
+        user_id=actor_id,
+        old_state_id=old_state_id,
+        new_state_id=issue.state_id,
+        transition_at=transition_at,
+    )
+    requested = {"state_id": str(issue.state_id)}
+    if github_pr:
+        # track_state appends " via GitHub PR #N" to the activity.
+        requested["github_pr"] = github_pr
+    transaction.on_commit(
+        partial(
+            issue_activity.delay,
+            type="issue.activity.updated",
+            requested_data=json.dumps(requested),
+            current_instance=json.dumps({"state_id": str(old_state_id)}),
+            actor_id=str(actor_id),
+            issue_id=str(issue.id),
+            project_id=str(issue.project_id),
+            epoch=int(transition_at.timestamp()),
+            notification=True,
+        )
+    )
+    return transition
+
+
+def create_github_comment(issue, actor_id, external_id, comment_html):
+    """A Plane comment from GitHub, deduplicated per item on `external_id`
+    (call with the item locked), with the usual comment activity."""
+    if IssueComment.objects.filter(issue_id=issue.id, external_source="github", external_id=external_id).exists():
+        return None
+    comment = IssueComment(
+        issue_id=issue.id,
+        project_id=issue.project_id,
+        workspace_id=issue.workspace_id,
+        actor_id=actor_id,
+        comment_html=comment_html,
+        external_source="github",
+        external_id=external_id,
+    )
+    comment.save(created_by_id=actor_id)
+    transaction.on_commit(
+        partial(
+            issue_activity.delay,
+            type="comment.activity.created",
+            requested_data=json.dumps({"id": str(comment.id), "comment_html": comment.comment_html}),
+            actor_id=str(actor_id),
+            issue_id=str(issue.id),
+            project_id=str(issue.project_id),
+            current_instance=None,
+            epoch=int(timezone.now().timestamp()),
+            notification=True,
+        )
+    )
+    return comment
+
+
+def https_link(url, text):
+    """`text` (already escaped) linked to `url` only if it is an https URL."""
+    if isinstance(url, str) and url.startswith("https://"):
+        return f'<a href="{escape(url)}">{text}</a>'
+    return text
+
+
+def _merge_comment(issue, actor_id, repo, pr, base_ref):
+    # D8: count this item's live PR links; closed-unmerged ones don't count.
+    links = IssueGitLink.objects.filter(issue_id=issue.id, kind="pr", state__in=("open", "merged"))
+    total = links.count()
+    merged = links.filter(state="merged").count()
+    pr_link = https_link(pr.get("html_url"), f"PR #{pr['number']}")
+    text = f"{pr_link} merged into <code>{escape(base_ref)}</code>"
+    merged_by = (pr.get("merged_by") or {}).get("login")
+    if merged_by:
+        text += f" by {escape(str(merged_by))}"
+    if total > 1:
+        text += f" ({merged} of {total})"
+    create_github_comment(issue, actor_id, f"pr-merged:{repo}#{pr['number']}", f"<p>{text}</p>")
+
+
+def automate_pull_request(payload, links):
+    """Run the rules for a `pull_request` delivery on every PR link it just
+    updated (one per item). Items are locked in issue-id order."""
+    action = payload.get("action")
+    repo_payload = payload.get("repository") or {}
+    repo = repo_payload.get("full_name")
+    pr = payload.get("pull_request") or {}
+    merged = action == "closed" and bool(pr.get("merged"))
+    base_ref = (pr.get("base") or {}).get("ref") or ""
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    text = f"{pr.get('title') or ''}\n{pr.get('body') or ''}"
+    # Case 31: a merge ends the running auto session when it merged.
+    merged_at = parse_datetime(pr.get("merged_at") or "") if merged else None
+    transition_at = merged_at or timezone.now()
+    github_pr = {"repo": repo, "number": pr.get("number")}
+
+    for link in sorted(links, key=lambda link: link.issue_id):
+        if action == "reopened" and link.moved_back_by_close:
+            IssueGitLink.objects.filter(pk=link.pk).update(moved_back_by_close=False)
+        settings = load_settings(link.project_id)
+        if not settings.enabled:
+            continue
+        issue = lock_live_item(link.issue_id)
+        if issue is None:
+            continue
+        actor_id = resolve_actor(issue, [(pr.get("user") or {}).get("id")], branch_link_for(issue.id, repo, head_ref))
+        context = EventContext(
+            is_draft=bool(pr.get("draft")),
+            merged=merged,
+            base_ref=base_ref,
+            default_branch=repo_payload.get("default_branch") or "",
+            other_open_prs=(
+                IssueGitLink.objects.filter(issue_id=issue.id, kind="pr", state="open").exclude(pk=link.pk).count()
+                if merged
+                else 0
+            ),
+            detected_via=link.detected_via,
+            closes_item=names_item(text, link.project.identifier, issue.sequence_id),
+            moved_back_by_close=link.moved_back_by_close,
+        )
+        transition = move(issue, action, settings, context, actor_id, transition_at, github_pr)
+        if transition and action == "closed" and not merged:
+            IssueGitLink.objects.filter(pk=link.pk).update(moved_back_by_close=True)
+        if merged:
+            _merge_comment(issue, actor_id, repo, pr, base_ref)
+
+
+def automate_branch_link(issue_id, actor_id):
+    """A branch was created or linked from Plane by `actor_id`."""
+    with transaction.atomic():
+        issue = lock_live_item(issue_id)
+        if issue is None:
+            return
+        settings = load_settings(issue.project_id)
+        if settings.enabled:
+            move(issue, "branch_linked", settings, EventContext(), actor_id, timezone.now())
