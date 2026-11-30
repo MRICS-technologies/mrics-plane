@@ -56,7 +56,7 @@ If the fallback issue-key search is ambiguous or no mapped issue is found, Plane
 
 ## State automation
 
-When the project has [state automation](./state-automation.md) on, every PR link a delivery actually updates (a stale or duplicate event updates none) also runs the state rules for its item, in the same transaction. `pull_request_review` deliveries are handled the same way for every item linked to the PR. Multi-PR completion and closing the automatic time session at merge time are part of it.
+When the project has [state automation](./state-automation.md) on, every PR link a delivery actually updates (a stale or duplicate event updates none) also runs the state rules for its item, in the same transaction. An event with the same `updated_at` as the link (one GitHub action often sends several, e.g. `labeled` and `ready_for_review`) leaves the link as it is but still runs the rules. `pull_request_review` deliveries are handled the same way for every item linked to the PR. Multi-PR completion and closing the automatic time session at merge time are part of it.
 
 ## Not included yet
 

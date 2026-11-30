@@ -706,8 +706,8 @@ class GitHubWebhookView(BaseAPIView):
             .order_by("issue_id")
             if link.project_id in mapped_project_ids
         ]
-        # Only items whose link this delivery actually updated are automated:
-        # a stale or duplicate event changes nothing (case 2).
+        # Only items whose link this delivery updated (or found at the same
+        # timestamp) are automated: a stale event changes nothing (case 2).
         accepted = []
         for link in existing_links:
             accepted.append(
@@ -835,18 +835,7 @@ class GitHubWebhookView(BaseAPIView):
         }
         existing = IssueGitLink.objects.select_for_update().filter(**filters).first()
         if existing:
-            # Do not let an equal, absent, or older timestamp regress a known
-            # state. GitHub timestamps are authoritative only when newer.
-            if existing.github_updated_at and (not updated_at or updated_at <= existing.github_updated_at):
-                return None
-            existing.ref = ref or existing.ref
-            existing.url = url or existing.url
-            if state:
-                existing.state = state
-            if updated_at:
-                existing.github_updated_at = updated_at
-            existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
-            return existing
+            return GitHubWebhookView._update_pr_link(existing, ref, url, state, updated_at)
 
         # Restore a soft-deleted matching PR instead of creating a duplicate
         # that the historic unique_together constraint would reject.
@@ -891,21 +880,32 @@ class GitHubWebhookView(BaseAPIView):
                     detected_via=detected_via,
                 )
         except IntegrityError:
-            # A concurrent delivery created it first. Lock and apply this event
-            # only if its timestamp is newer, instead of losing that update.
+            # A concurrent delivery created it first: lock it and apply this
+            # event like any existing link, instead of losing that update.
             existing = IssueGitLink.objects.select_for_update().filter(**filters).first()
-            if existing and (
-                not existing.github_updated_at or (updated_at and updated_at > existing.github_updated_at)
-            ):
-                existing.ref = ref or existing.ref
-                existing.url = url or existing.url
-                if state:
-                    existing.state = state
-                if updated_at:
-                    existing.github_updated_at = updated_at
-                existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
-                return existing
+            return GitHubWebhookView._update_pr_link(existing, ref, url, state, updated_at) if existing else None
+
+    @staticmethod
+    def _update_pr_link(existing, ref, url, state, updated_at):
+        """The locked `existing` link after this event, or None if the event
+        is older than what the link already knows."""
+        # An absent or older timestamp never regresses a known state.
+        if existing.github_updated_at and (not updated_at or updated_at < existing.github_updated_at):
             return None
+        # One GitHub action can send several events with the same timestamp
+        # (eg. labeled + ready_for_review), in any order: the first one wrote
+        # the link, the others still run the state rules. Redeliveries never
+        # get here (deduplicated by delivery id).
+        if updated_at and updated_at == existing.github_updated_at:
+            return existing
+        existing.ref = ref or existing.ref
+        existing.url = url or existing.url
+        if state:
+            existing.state = state
+        if updated_at:
+            existing.github_updated_at = updated_at
+        existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
+        return existing
 
 
 # ---------------------------------------------------------------------------

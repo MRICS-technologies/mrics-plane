@@ -504,6 +504,21 @@ class TestDeliveryAndOrdering:
         assert _state_of(issue) == "Done"
 
     @pytest.mark.django_db
+    def test_events_of_one_action_share_a_timestamp_and_each_still_runs_the_rules(
+        self, api_client, github, issue, automation, django_capture_on_commit_callbacks
+    ):
+        # GitHub sends e.g. labeled + ready_for_review for one action with the
+        # same updated_at, in any order: the noise event must not swallow the
+        # transition.
+        _link_branch(issue)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, draft=True)
+        same = _tick()
+        _deliver(api_client, github, django_capture_on_commit_callbacks, action="labeled", updated_at=same)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, action="ready_for_review", updated_at=same)
+        assert _state_of(issue) == "In Review"
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").github_updated_at == datetime.fromisoformat(same)
+
+    @pytest.mark.django_db
     def test_case_3_transition_locks_the_item_and_decides_on_the_locked_state(
         self, api_client, github, issue, states, automation, django_capture_on_commit_callbacks
     ):
