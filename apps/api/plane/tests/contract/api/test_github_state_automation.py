@@ -1147,6 +1147,15 @@ INLINE = [
 
 @pytest.mark.contract
 class TestReviewCopyTask:
+    def test_worker_registers_the_review_copy_task(self):
+        # Only the web process imports the task module (lazily); the worker
+        # knows it from CELERY_IMPORTS or not at all.
+        from plane import celery_app
+
+        assert "plane.bgtasks.github_review_task" in celery_app.conf.imports
+        celery_app.loader.import_default_modules()
+        assert "plane.bgtasks.github_review_task.copy_github_review_to_issues" in celery_app.tasks
+
     @pytest.mark.django_db
     def test_case_26a_review_is_copied_with_summary_and_inline_comments(
         self, issue, activity_delay, django_capture_on_commit_callbacks

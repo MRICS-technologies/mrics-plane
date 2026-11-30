@@ -40,6 +40,8 @@ on:
       - apps/api/plane/db/migrations/0132_team_member_project_team_repository.py
       - apps/api/plane/db/migrations/0135_github_state_automation.py
       - apps/api/plane/bgtasks/github_review_task.py
+      - apps/api/plane/bgtasks/issue_activities_task.py
+      - apps/api/plane/settings/common.py
       - apps/api/plane/tests/contract/api/test_github_state_automation.py
       - apps/api/plane/tests/unit/services/test_github_state_automation_engine.py
       - apps/api/plane/db/models/workspace.py
