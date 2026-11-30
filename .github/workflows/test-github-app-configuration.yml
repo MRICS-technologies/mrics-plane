@@ -38,6 +38,10 @@ on:
       - apps/api/plane/db/migrations/0128_remove_issuegitlink_issuegitlink_unique_repo_pr_number_when_pr_and_deleted_at_null_and_more.py
       - apps/api/plane/db/migrations/0129_github_discovery_fields.py
       - apps/api/plane/db/migrations/0132_team_member_project_team_repository.py
+      - apps/api/plane/db/migrations/0135_github_state_automation.py
+      - apps/api/plane/bgtasks/github_review_task.py
+      - apps/api/plane/tests/contract/api/test_github_state_automation.py
+      - apps/api/plane/tests/unit/services/test_github_state_automation_engine.py
       - apps/api/plane/db/models/workspace.py
       - apps/api/plane/app/views/workspace/team.py
       - apps/api/plane/app/serializers/team.py
@@ -117,5 +121,7 @@ jobs:
           plane/tests/contract/api/test_github_s2_mapping_api.py
           plane/tests/contract/api/test_github_setup_flow.py
           plane/tests/contract/api/test_workspace_teams.py
+          plane/tests/contract/api/test_github_state_automation.py
+          plane/tests/unit/services/test_github_state_automation_engine.py
           --create-db
           -q
