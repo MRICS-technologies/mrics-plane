@@ -11,7 +11,6 @@ dataclasses, no ORM. See docs/github-integration/state-automation.md.
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
 from functools import partial
 from html import escape
 
@@ -71,8 +70,8 @@ class EventContext:
     # The PR title/body says "Closes <this item>".
     closes_item: bool = False
     moved_back_by_close: bool = False
-    review_submitted_at: datetime | None = None
-    last_review_submitted_at: datetime | None = None
+    # A review event: no later review was already applied to this item (case 24).
+    latest_review: bool = True
 
 
 @dataclass(frozen=True)
@@ -90,11 +89,6 @@ def names_item(text, identifier, sequence_id):
 
 def _rank(state):
     return (_GROUP_RANK.get(state.group, -1), state.sequence)
-
-
-def _review_is_stale(context):
-    last = context.last_review_submitted_at
-    return last is not None and (context.review_submitted_at is None or context.review_submitted_at <= last)
 
 
 def _merge_moves(settings, context):
@@ -122,7 +116,7 @@ def _rule(current, event, settings, context):
         in_started_target = settings.branch_linked is not None and current.id == settings.branch_linked.id
         return "reopened" if context.moved_back_by_close and in_started_target and not context.is_draft else None
     if event in ("review_changes_requested", "review_approved"):
-        if _review_is_stale(context):
+        if not context.latest_review:
             return None
         if event == "review_approved":
             return "approved"
@@ -455,7 +449,8 @@ def automate_review(payload, links):
         last = link.last_review_submitted_at
         # Case 24: only a newer approve/changes-requested review decides;
         # comment-only reviews never block an earlier decision.
-        if state in ("approved", "changes_requested") and submitted_at and (last is None or submitted_at > last):
+        newer = last is None or (submitted_at is not None and submitted_at > last)
+        if state in ("approved", "changes_requested") and submitted_at and newer:
             IssueGitLink.objects.filter(pk=link.pk).update(last_review_submitted_at=submitted_at)
         settings = load_settings(link.project_id)
         if not settings.enabled:
@@ -464,7 +459,7 @@ def automate_review(payload, links):
         if issue is None:
             continue
         actor_id = resolve_actor(issue, [author_github_id], branch_link_for(issue.id, repo, head_ref))
-        context = EventContext(review_submitted_at=submitted_at, last_review_submitted_at=last)
+        context = EventContext(latest_review=newer)
         move(issue, f"review_{state}", settings, context, actor_id, timezone.now(), github_pr)
         if state == "changes_requested":
             copy_to.append(str(issue.id))

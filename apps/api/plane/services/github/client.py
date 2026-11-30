@@ -191,7 +191,7 @@ class GitHubClient:
             params={"per_page": MAX_REVIEW_COMMENTS},
         )
         response.raise_for_status()
-        return response.json()[:MAX_REVIEW_COMMENTS]
+        return response.json()
 
     def get_branch_sha(self, owner, repo, branch):
         response = self._request("GET", f"{self.github_base_url}/repos/{owner}/{repo}/git/ref/heads/{branch}")

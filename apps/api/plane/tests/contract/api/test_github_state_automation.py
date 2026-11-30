@@ -714,7 +714,9 @@ class TestLinkingShapes:
         # The user links the PR's branch from Plane: all_linked now merges it
         # to Done without a Closes keyword.
         _link_branch(issue, ref="feature/x")
-        _deliver(api_client, github, django_capture_on_commit_callbacks, head="feature/x", title="TP-1 work", **_merged())
+        _deliver(
+            api_client, github, django_capture_on_commit_callbacks, head="feature/x", title="TP-1 work", **_merged()
+        )
         link.refresh_from_db()
         assert link.detected_via == "branch"
         assert _state_of(issue) == "Done"
@@ -1170,8 +1172,14 @@ class TestReviewRules:
         link = IssueGitLink.objects.get(issue=issue, kind="pr")
         assert link.last_review_submitted_at == datetime.fromisoformat(newer)
 
-        _review(api_client, github, django_capture_on_commit_callbacks, review_id=3)
+        latest = _review(api_client, github, django_capture_on_commit_callbacks, review_id=3)
         assert _state_of(issue) == "Todo"
+        # The same review again under another delivery id is not newer either.
+        issue.state = states["In Review"]
+        issue.save(update_fields=["state"])
+        with django_capture_on_commit_callbacks(execute=True):
+            _send(api_client, github, latest, event="pull_request_review")
+        assert _state_of(issue) == "In Review"
 
     @pytest.mark.django_db
     @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])

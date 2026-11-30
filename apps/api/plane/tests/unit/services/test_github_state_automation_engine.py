@@ -10,7 +10,6 @@ plane/tests/contract/api/test_github_state_automation.py.
 """
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -44,7 +43,6 @@ SETTINGS = AutomationSettings(
     merged=DONE,
 )
 MERGE = EventContext(merged=True, base_ref="main", default_branch="main")
-NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 
 EVERY_EVENT = [
     ("branch_linked", EventContext()),
@@ -149,14 +147,13 @@ def test_case_25_and_26_dismissed_or_comment_only_reviews_change_nothing(event):
 
 
 def test_case_24_only_the_latest_review_per_item_counts():
-    newer = EventContext(review_submitted_at=NOW, last_review_submitted_at=NOW - timedelta(minutes=5))
-    older = EventContext(review_submitted_at=NOW - timedelta(minutes=5), last_review_submitted_at=NOW)
-    same = EventContext(review_submitted_at=NOW, last_review_submitted_at=NOW)
+    # The caller decides "latest" from submitted_at (an older review, or the
+    # same one seen again, is not); see the contract test for case 24.
+    newer = EventContext(latest_review=True)
+    older = EventContext(latest_review=False)
     assert decide(IN_REVIEW, "review_approved", newer) == Transition("approved", APPROVED)
     assert decide(IN_REVIEW, "review_approved", older) is None
     assert decide(IN_REVIEW, "review_changes_requested", older) is None
-    # The same review seen again (a manual redelivery) is not newer either.
-    assert decide(IN_REVIEW, "review_changes_requested", same) is None
 
 
 def test_merge_into_the_default_branch_moves_to_done():

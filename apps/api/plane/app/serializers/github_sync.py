@@ -14,6 +14,7 @@ from .base import BaseSerializer
 from plane.db.models import State
 from plane.db.models.integration.github_sync import GithubStateAutomation, RepoProjectMapping, IssueGitLink
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
+from plane.services.github.state_automation import TARGET_FIELDS
 
 # ---------------------------------------------------------------------------
 # S2: Workspace Installation & Repository serializers
@@ -207,10 +208,7 @@ class GithubStateAutomationSerializer(serializers.Serializer):
     unknown keys rejected. Target states must be live, non-triage states of
     the project in context["project_id"]; null means "do nothing"."""
 
-    STATE_FIELDS = tuple(
-        f"{field}_state_id"
-        for field in ("branch_linked", "ready_for_review", "changes_requested", "approved", "merged")
-    )
+    STATE_FIELDS = tuple(f"{field}_state_id" for field in TARGET_FIELDS)
 
     enabled = serializers.BooleanField(required=False)
     branch_linked_state_id = serializers.UUIDField(required=False, allow_null=True)
