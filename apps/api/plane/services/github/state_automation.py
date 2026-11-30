@@ -401,3 +401,58 @@ def automate_branch_link(issue_id, actor_id):
         settings = load_settings(issue.project_id)
         if settings.enabled:
             move(issue, "branch_linked", settings, EventContext(), actor_id, timezone.now())
+
+
+def automate_review(payload, links):
+    """Run the rules for a submitted review on every live link of its PR
+    (locked, issue-id order). Changes requested also copies the review to
+    each linked item of an automated project, after commit (D10)."""
+    review = payload.get("review") or {}
+    state = str(review.get("state") or "").lower()
+    submitted_at = parse_datetime(review.get("submitted_at") or "")
+    repo = payload["repository"]["full_name"]
+    pr = payload["pull_request"]
+    head_ref = (pr.get("head") or {}).get("ref") or ""
+    author_github_id = (pr.get("user") or {}).get("id")
+    github_pr = {"repo": repo, "number": pr["number"]}
+
+    copy_to = []
+    for link in links:
+        last = link.last_review_submitted_at
+        # Case 24: only a newer approve/changes-requested review decides;
+        # comment-only reviews never block an earlier decision.
+        if state in ("approved", "changes_requested") and submitted_at and (last is None or submitted_at > last):
+            IssueGitLink.objects.filter(pk=link.pk).update(last_review_submitted_at=submitted_at)
+        settings = load_settings(link.project_id)
+        if not settings.enabled:
+            continue
+        issue = lock_live_item(link.issue_id)
+        if issue is None:
+            continue
+        actor_id = resolve_actor(issue, [author_github_id], branch_link_for(issue.id, repo, head_ref))
+        context = EventContext(review_submitted_at=submitted_at, last_review_submitted_at=last)
+        move(issue, f"review_{state}", settings, context, actor_id, timezone.now(), github_pr)
+        if state == "changes_requested":
+            copy_to.append(str(issue.id))
+
+    if copy_to:
+        # Imported here: the task module imports this one.
+        from plane.bgtasks.github_review_task import copy_github_review_to_issues
+
+        reviewer = review.get("user") or {}
+        transaction.on_commit(
+            partial(
+                copy_github_review_to_issues.delay,
+                installation_id=payload["installation"]["id"],
+                repo=repo,
+                pr_number=pr["number"],
+                review_id=review.get("id"),
+                review_url=review.get("html_url"),
+                review_body=review.get("body") or "",
+                reviewer_login=reviewer.get("login") or "",
+                reviewer_github_id=reviewer.get("id"),
+                pr_author_github_id=author_github_id,
+                head_ref=head_ref,
+                issue_ids=copy_to,
+            )
+        )

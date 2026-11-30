@@ -44,7 +44,7 @@ from plane.db.models.integration.github_app import GithubAppInstallation, Github
 from plane.services.github.client import GitHubClient
 from plane.services.github.credentials import get_github_app_credentials
 from plane.services.github.installations import soft_delete_installations
-from plane.services.github.state_automation import automate_branch_link, automate_pull_request
+from plane.services.github.state_automation import automate_branch_link, automate_pull_request, automate_review
 from plane.services.github.team_repo import mapping_team_hints, pick_branch_mapping
 from plane.services.github.setup_state import (
     consume as consume_setup_state,
@@ -72,7 +72,7 @@ _SYNC_ACTIONS = {"synchronize"}
 
 # X-GitHub-Event values this view parses the body for; any other event is
 # still recorded as a delivery (for dedup) but never JSON-decoded.
-_HANDLED_EVENTS = {"pull_request", "installation", "installation_repositories"}
+_HANDLED_EVENTS = {"pull_request", "pull_request_review", "installation", "installation_repositories"}
 # GitHub's actual `installation.action` values are "suspend"/"unsuspend";
 # the "suspended"/"unsuspended" spellings are accepted defensively.
 _SUSPEND_ACTIONS = {"suspend", "suspended"}
@@ -524,6 +524,8 @@ class GitHubWebhookView(BaseAPIView):
                 if payload is not None:
                     if event == "pull_request":
                         self._process_pull_request(payload or {})
+                    elif event == "pull_request_review":
+                        self._process_pull_request_review(payload or {})
                     elif event == "installation":
                         self._process_installation(payload or {})
                     elif event == "installation_repositories":
@@ -637,7 +639,7 @@ class GitHubWebhookView(BaseAPIView):
         # A shared branch can back more than one live PR link (one per linked
         # issue) -- update every one of them, never just the first.
         mapped_project_ids = {mapping.project_id for mapping in mappings}
-        # Issue-id order, as the items are locked in.
+        # Issue-id order: the same lock order as the review handler.
         existing_links = [
             link
             for link in IssueGitLink.objects.filter(
@@ -687,6 +689,28 @@ class GitHubWebhookView(BaseAPIView):
                 )
             )
         automate_pull_request(payload, [link for link in accepted if link])
+
+    def _process_pull_request_review(self, payload):
+        # Only a submitted review decides anything; edited/dismissed don't (case 25).
+        if payload.get("action") != "submitted":
+            return
+        installation, mappings = self._repo_mappings(payload)
+        if not mappings:
+            return
+        mapped_project_ids = {mapping.project_id for mapping in mappings}
+        links = (
+            IssueGitLink.objects.select_for_update(of=("self",))
+            .filter(
+                workspace=installation.workspace,
+                kind="pr",
+                github_repo=payload["repository"]["full_name"],
+                pr_number=payload["pull_request"]["number"],
+                project_id__in=mapped_project_ids,
+            )
+            .select_related("project")
+            .order_by("issue_id")
+        )
+        automate_review(payload, list(links))
 
     @staticmethod
     def _resolve_issues(mappings, repo_full_name, head_ref, title):

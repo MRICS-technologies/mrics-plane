@@ -75,6 +75,12 @@ def activity_delay():
         yield delay
 
 
+@pytest.fixture(autouse=True)
+def review_copy_delay():
+    with patch("plane.bgtasks.github_review_task.copy_github_review_to_issues.delay") as delay:
+        yield delay
+
+
 def _make_states(project):
     rows = [
         ("Backlog", StateGroup.BACKLOG, 15000),
@@ -893,3 +899,320 @@ class TestBranchLinkedRule:
         assert response.status_code == 200 and response.data["linked_existing"] is True
         assert _state_of(issue) == "Todo"
         activity_delay.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Reviews (cases 24-26b) and the review copy task
+# ---------------------------------------------------------------------------
+
+
+def _review_payload(
+    github,
+    state="changes_requested",
+    review_id=701,
+    submitted_at=None,
+    body="Please rename the helper.",
+    reviewer_id=777,
+    action="submitted",
+    number=17,
+    head="feature/tp-1",
+):
+    return {
+        "action": action,
+        "installation": {"id": github.installation.installation_id},
+        "repository": {"id": github.repository.github_repository_id, "full_name": REPO, "default_branch": "main"},
+        "pull_request": {
+            "number": number,
+            "head": {"ref": head},
+            "base": {"ref": "main"},
+            "user": {"id": AUTHOR_GITHUB_ID, "login": "octo-author"},
+            "html_url": f"https://github.com/{REPO}/pull/{number}",
+        },
+        "review": {
+            "id": review_id,
+            "state": state,
+            "body": body,
+            "submitted_at": submitted_at or _tick(),
+            "html_url": f"https://github.com/{REPO}/pull/{number}#pullrequestreview-{review_id}",
+            "user": {"id": reviewer_id, "login": "octo-reviewer"},
+        },
+    }
+
+
+def _review(api_client, github, django_capture_on_commit_callbacks, delivery_id=None, **kwargs):
+    payload = _review_payload(github, **kwargs)
+    with django_capture_on_commit_callbacks(execute=True):
+        _send(api_client, github, payload, event="pull_request_review", delivery_id=delivery_id)
+    return payload
+
+
+def _in_review(api_client, github, issues, django_capture_on_commit_callbacks):
+    """Link the PR to every item (shared branch) and open it."""
+    for item in issues:
+        _link_branch(item)
+    _deliver(api_client, github, django_capture_on_commit_callbacks)
+
+
+@pytest.mark.contract
+class TestReviewRules:
+    @pytest.mark.django_db
+    def test_case_26a_changes_requested_moves_to_todo_and_queues_the_copy(
+        self, api_client, github, issue, automation, activity_delay, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        assert _state_of(issue) == "In Review"
+        activity_delay.reset_mock()
+
+        _review(api_client, github, django_capture_on_commit_callbacks)
+        assert _state_of(issue) == "Todo"
+        (call,) = _state_calls(activity_delay)
+        assert json.loads(call["requested_data"])["github_pr"] == {"repo": REPO, "number": 17}
+        review_copy_delay.assert_called_once()
+        assert review_copy_delay.call_args.kwargs == {
+            "installation_id": 92001,
+            "repo": REPO,
+            "pr_number": 17,
+            "review_id": 701,
+            "review_url": f"https://github.com/{REPO}/pull/17#pullrequestreview-701",
+            "review_body": "Please rename the helper.",
+            "reviewer_login": "octo-reviewer",
+            "reviewer_github_id": 777,
+            "pr_author_github_id": AUTHOR_GITHUB_ID,
+            "head_ref": "feature/tp-1",
+            "issue_ids": [str(issue.id)],
+        }
+
+    @pytest.mark.django_db
+    def test_case_26b_items_in_todo_done_or_cancelled_stay_but_all_get_the_copy(
+        self, api_client, github, project, states, create_user, automation, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        items = {name: _make_issue(project, states[name], create_user, name) for name in ("Todo", "Done", "Cancelled")}
+        items["Testing"] = _make_issue(project, states["Todo"], create_user, "Testing")
+        _in_review(api_client, github, items.values(), django_capture_on_commit_callbacks)
+        items["Testing"].state = states["Testing"]
+        items["Testing"].save(update_fields=["state"])
+
+        _review(api_client, github, django_capture_on_commit_callbacks)
+        # In Review (the opened PR moved it) and Testing are both "started".
+        assert {name: _state_of(item) for name, item in items.items()} == {
+            "Todo": "Todo",
+            "Done": "Done",
+            "Cancelled": "Cancelled",
+            "Testing": "Todo",
+        }
+        assert sorted(review_copy_delay.call_args.kwargs["issue_ids"]) == sorted(str(i.id) for i in items.values())
+
+    @pytest.mark.django_db
+    def test_case_24_latest_review_per_item_wins(
+        self, api_client, github, issue, states, automation, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        automation.approved_state = states["Testing"]
+        automation.save(update_fields=["approved_state"])
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        older, newer = _tick(), _tick()
+
+        approve = {"state": "approved", "review_id": 1, "submitted_at": newer}
+        _review(api_client, github, django_capture_on_commit_callbacks, **approve)
+        assert _state_of(issue) == "Testing"
+        # Another reviewer's earlier "changes requested" arrives late: ignored
+        # for the state, but the review is still copied.
+        _review(api_client, github, django_capture_on_commit_callbacks, review_id=2, submitted_at=older)
+        assert _state_of(issue) == "Testing"
+        assert review_copy_delay.call_count == 1
+        link = IssueGitLink.objects.get(issue=issue, kind="pr")
+        assert link.last_review_submitted_at == datetime.fromisoformat(newer)
+
+        _review(api_client, github, django_capture_on_commit_callbacks, review_id=3)
+        assert _state_of(issue) == "Todo"
+
+    @pytest.mark.django_db
+    def test_case_25_dismissed_review_changes_nothing(
+        self, api_client, github, issue, automation, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, action="dismissed", state="dismissed")
+        _review(api_client, github, django_capture_on_commit_callbacks, action="edited")
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is None
+
+    @pytest.mark.django_db
+    def test_case_26_comment_only_review_changes_nothing(
+        self, api_client, github, issue, automation, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, state="commented")
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is None
+
+    @pytest.mark.django_db
+    def test_case_1_review_redelivery_moves_and_copies_once(
+        self, api_client, github, issue, states, automation, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        payload = _review_payload(github)
+        for _ in range(2):
+            with django_capture_on_commit_callbacks(execute=True):
+                _send(api_client, github, payload, event="pull_request_review", delivery_id="d-review")
+            issue.state = states["In Review"]
+            issue.save(update_fields=["state"])
+        assert review_copy_delay.call_count == 1
+        assert _state_of(issue) == "In Review"
+
+    @pytest.mark.django_db
+    def test_case_8_review_with_automation_off_records_the_review_only(
+        self, api_client, github, issue, project, states, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        _enable(project, states, enabled=False)
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        issue.state = states["In Review"]
+        issue.save(update_fields=["state"])
+        _review(api_client, github, django_capture_on_commit_callbacks)
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is not None
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("guard", ["suspended", "repo_disabled", "mapping_removed"])
+    def test_case_29_review_for_inactive_installation_repo_or_mapping_is_a_noop(
+        self, api_client, github, issue, automation, guard, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        if guard == "suspended":
+            GithubAppInstallation.objects.filter(pk=github.installation.pk).update(is_active=False)
+        elif guard == "repo_disabled":
+            GithubEnabledRepository.objects.filter(pk=github.repository.pk).update(is_enabled=False)
+        else:
+            RepoProjectMapping.objects.filter(pk=github.mapping.pk).update(deleted_at=timezone.now())
+        _review(api_client, github, django_capture_on_commit_callbacks)
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+
+
+def _copy_review(issue_ids, inline=None, error=None, **overrides):
+    from plane.bgtasks.github_review_task import copy_github_review_to_issues
+
+    kwargs = {
+        "installation_id": 92001,
+        "repo": REPO,
+        "pr_number": 17,
+        "review_id": 701,
+        "review_url": f"https://github.com/{REPO}/pull/17#pullrequestreview-701",
+        "review_body": "Please rename the helper.\nAnd add a test.",
+        "reviewer_login": "octo-reviewer",
+        "reviewer_github_id": 777,
+        "pr_author_github_id": AUTHOR_GITHUB_ID,
+        "head_ref": "feature/tp-1",
+        "issue_ids": [str(issue_id) for issue_id in issue_ids],
+        **overrides,
+    }
+    with patch("plane.bgtasks.github_review_task.GitHubClient.for_installation") as for_installation:
+        list_comments = for_installation.return_value.list_review_comments
+        if error:
+            list_comments.side_effect = error
+        else:
+            list_comments.return_value = inline or []
+        copy_github_review_to_issues(**kwargs)
+    return list_comments
+
+
+INLINE = [
+    {"path": "apps/api/views.py", "line": 12, "body": "Rename this."},
+    {"path": "apps/api/models.py", "line": None, "original_line": 40, "body": "Outdated line\nstill matters."},
+    {"path": "README.md", "body": "File-level note."},
+]
+
+
+@pytest.mark.contract
+class TestReviewCopyTask:
+    @pytest.mark.django_db
+    def test_case_26a_review_is_copied_with_summary_and_inline_comments(
+        self, issue, activity_delay, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            list_comments = _copy_review([issue.id], inline=INLINE)
+        list_comments.assert_called_once_with("acme", "widgets", 17, 701)
+        (comment,) = _comments(issue)
+        assert comment.external_id == "review:701"
+        assert comment.comment_html == (
+            "<p>Changes requested by <strong>octo-reviewer</strong> on "
+            f'<a href="https://github.com/{REPO}/pull/17#pullrequestreview-701">PR #17</a></p>'
+            "<p>Please rename the helper.</p><p>And add a test.</p>"
+            "<ul>"
+            "<li><p><code>apps/api/views.py:12</code> Rename this.</p></li>"
+            "<li><p><code>apps/api/models.py:40</code> Outdated line<br>still matters.</p></li>"
+            "<li><p><code>README.md</code> File-level note.</p></li>"
+            "</ul>"
+        )
+        (call,) = _comment_calls(activity_delay)
+        assert json.loads(call["requested_data"]) == {"id": str(comment.id), "comment_html": comment.comment_html}
+        assert call["notification"] is True
+
+    @pytest.mark.django_db
+    def test_case_26a_empty_summary_copies_the_inline_comments_only(self, issue):
+        _copy_review([issue.id], inline=INLINE[:1], review_body="")
+        (comment,) = _comments(issue)
+        assert comment.comment_html.endswith(
+            "PR #17</a></p><ul><li><p><code>apps/api/views.py:12</code> Rename this.</p></li></ul>"
+        )
+
+    @pytest.mark.django_db
+    def test_case_26a_github_fetch_error_copies_summary_and_link_once(self, issue):
+        import requests
+
+        list_comments = _copy_review([issue.id], error=requests.ConnectionError("down"))
+        assert list_comments.call_count == 1
+        (comment,) = _comments(issue)
+        assert "pullrequestreview-701" in comment.comment_html
+        assert "<p>Please rename the helper.</p>" in comment.comment_html
+        assert "Inline comments could not be loaded from GitHub" in comment.comment_html
+
+    @pytest.mark.django_db
+    def test_case_26a_github_text_is_escaped_never_rendered(self, issue):
+        _copy_review(
+            [issue.id],
+            inline=[{"path": "<b>x.py</b>", "line": 1, "body": "<script>alert(1)</script>"}],
+            review_body="<img src=x onerror=alert(1)>",
+            reviewer_login='"><svg onload=alert(1)>',
+            review_url="javascript:alert(1)",
+        )
+        html = _comments(issue)[0].comment_html
+        for raw in ("<img", "<script", "<svg", "<b>", "javascript:", "<a "):
+            assert raw not in html
+        assert "&lt;img src=x onerror=alert(1)&gt;" in html
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+        assert "<code>&lt;b&gt;x.py&lt;/b&gt;:1</code>" in html
+        assert "&quot;&gt;&lt;svg onload=alert(1)&gt;" in html
+
+    @pytest.mark.django_db
+    def test_case_26a_same_review_redelivered_is_not_copied_twice(self, issue, project, states, create_user):
+        other = _make_issue(project, states["Todo"], create_user, "other")
+        _copy_review([issue.id])
+        _copy_review([issue.id, other.id])
+        assert len(_comments(issue)) == 1
+        assert len(_comments(other)) == 1
+
+    @pytest.mark.django_db
+    def test_case_26b_shared_branch_copies_to_every_item_skipping_deleted(self, issue, project, states, create_user):
+        done = _make_issue(project, states["Done"], create_user, "done")
+        deleted = _make_issue(project, states["Todo"], create_user, "deleted")
+        Issue.all_objects.filter(pk=deleted.pk).update(deleted_at=timezone.now())
+        _copy_review([issue.id, done.id, deleted.id])
+        assert len(_comments(issue)) == len(_comments(done)) == 1
+        assert not IssueComment.all_objects.filter(issue_id=deleted.id).exists()
+
+    @pytest.mark.django_db
+    def test_comment_actor_is_the_reviewers_plane_user_else_the_d7_chain(self, issue, workspace, create_user):
+        reviewer = User.objects.create(email="reviewer@example.com", username="reviewer")
+        Account.objects.create(user=reviewer, provider="github", provider_account_id="777", access_token="")
+        _copy_review([issue.id], review_id=1)
+        # Not a workspace member yet: the PR author (unknown) -> branch link
+        # (none) -> the item's creator.
+        assert _comments(issue)[0].actor_id == create_user.id
+
+        WorkspaceMember.objects.create(workspace=workspace, member=reviewer, role=15)
+        _copy_review([issue.id], review_id=2)
+        assert IssueComment.objects.get(issue=issue, external_id="review:2").actor_id == reviewer.id
