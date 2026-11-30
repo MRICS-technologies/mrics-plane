@@ -1109,11 +1109,17 @@ def _review_payload(
     number=17,
     head="feature/tp-1",
     author_association="MEMBER",
+    private=False,
 ):
     return {
         "action": action,
         "installation": {"id": github.installation.installation_id},
-        "repository": {"id": github.repository.github_repository_id, "full_name": REPO, "default_branch": "main"},
+        "repository": {
+            "id": github.repository.github_repository_id,
+            "full_name": REPO,
+            "default_branch": "main",
+            "private": private,
+        },
         "pull_request": {
             "number": number,
             "head": {"ref": head},
@@ -1138,6 +1144,14 @@ def _review(api_client, github, django_capture_on_commit_callbacks, delivery_id=
     with django_capture_on_commit_callbacks(execute=True):
         _send(api_client, github, payload, event="pull_request_review", delivery_id=delivery_id)
     return payload
+
+
+def _link_reviewer(workspace, **membership):
+    """A Plane user linked to the payload's reviewer (GitHub id 777)."""
+    reviewer = User.objects.create(email="reviewer@example.com", username="reviewer")
+    Account.objects.create(user=reviewer, provider="github", provider_account_id="777", access_token="")
+    WorkspaceMember.objects.create(workspace=workspace, member=reviewer, role=15, **membership)
+    return reviewer
 
 
 def _in_review(api_client, github, issues, django_capture_on_commit_callbacks):
@@ -1246,11 +1260,62 @@ class TestReviewRules:
     ):  # fmt: skip
         # On a public repository any GitHub account can request changes.
         _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
-        payload = _review_payload(github, author_association=association)
+        payload = _review_payload(github, author_association=association, private=False)
         if association == "missing":
             del payload["review"]["author_association"]
         with django_capture_on_commit_callbacks(execute=True):
             _send(api_client, github, payload, event="pull_request_review")
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is None
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("association", ["NONE", "CONTRIBUTOR"])
+    def test_review_by_a_linked_workspace_member_counts_whatever_github_reports(
+        self, api_client, github, workspace, issue, automation, association, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        # GitHub reports a private organization member as NONE or CONTRIBUTOR.
+        _link_reviewer(workspace)
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, author_association=association)
+        assert _state_of(issue) == "Todo"
+        review_copy_delay.assert_called_once()
+
+    @pytest.mark.django_db
+    def test_approval_by_a_linked_workspace_member_applies_the_approved_target(
+        self, api_client, github, workspace, issue, states, automation, django_capture_on_commit_callbacks
+    ):
+        automation.approved_state = states["Testing"]
+        automation.save(update_fields=["approved_state"])
+        _link_reviewer(workspace)
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, state="approved", author_association="NONE")
+        assert _state_of(issue) == "Testing"
+
+    @pytest.mark.django_db
+    def test_any_review_on_a_private_repository_counts(
+        self, api_client, github, issue, automation, review_copy_delay, django_capture_on_commit_callbacks
+    ):
+        # Only people with access to a private repository can review it.
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, author_association="NONE", private=True)
+        assert _state_of(issue) == "Todo"
+        review_copy_delay.assert_called_once()
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("membership", ["other_workspace", "inactive"])
+    def test_linked_reviewer_without_an_active_membership_in_the_items_workspace_does_not_count(
+        self, api_client, github, workspace, create_user, issue, automation, membership, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        if membership == "other_workspace":
+            other = Workspace.objects.create(name="Other", owner=create_user, slug="other-workspace")
+            _link_reviewer(other)
+        else:
+            _link_reviewer(workspace, is_active=False)
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, author_association="NONE")
         assert _state_of(issue) == "In Review"
         review_copy_delay.assert_not_called()
         assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is None

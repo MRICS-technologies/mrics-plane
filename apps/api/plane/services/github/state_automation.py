@@ -168,8 +168,10 @@ def decide_transition(current, event, settings, context):
 # ---------------------------------------------------------------------------
 
 TARGET_FIELDS = ("branch_linked", "ready_for_review", "changes_requested", "approved", "merged")
-# On a public repository any GitHub account can submit a review; only the
-# repository's owner, organization members and collaborators count.
+# On a public repository any GitHub account can submit a review. These
+# associations are trusted outright; GitHub reports a private org member as
+# NONE or CONTRIBUTOR, so automate_review also trusts any reviewer on a
+# private repo and reviewers linked to a member of the item's workspace.
 TRUSTED_REVIEWERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 SKIPPED_NOTE = "GitHub automation skipped: the target state was deleted"
 
@@ -216,25 +218,31 @@ def default_targets(project_id):
     }
 
 
+def workspace_user_for_github_id(workspace_id, github_id):
+    """The active Plane user linked to this GitHub account (numeric id) who is
+    an active member of the workspace, else None."""
+    if not github_id:
+        return None
+    return (
+        Account.objects.filter(
+            provider="github",
+            provider_account_id=str(github_id),
+            user__is_active=True,
+            user__member_workspace__workspace_id=workspace_id,
+            user__member_workspace__is_active=True,
+            user__member_workspace__deleted_at__isnull=True,
+        )
+        .values_list("user_id", flat=True)
+        .first()
+    )
+
+
 def resolve_actor(issue, github_user_ids, branch_link=None):
     """D7: the first GitHub user (by numeric id) whose linked Plane account is
     an active member of the item's workspace, else the branch link's creator,
     else the item's creator, else (never null) the workspace owner."""
     for github_id in github_user_ids:
-        if not github_id:
-            continue
-        user_id = (
-            Account.objects.filter(
-                provider="github",
-                provider_account_id=str(github_id),
-                user__is_active=True,
-                user__member_workspace__workspace_id=issue.workspace_id,
-                user__member_workspace__is_active=True,
-                user__member_workspace__deleted_at__isnull=True,
-            )
-            .values_list("user_id", flat=True)
-            .first()
-        )
+        user_id = workspace_user_for_github_id(issue.workspace_id, github_id)
         if user_id:
             return user_id
     linker_id = branch_link.created_by_id if branch_link else None
@@ -431,11 +439,13 @@ def automate_branch_link(issue_id, actor_id):
 def automate_review(payload, links):
     """Run the rules for a submitted review on every live link of its PR
     (locked, issue-id order). Changes requested also copies the review to
-    each linked item of an automated project, after commit (D10). Reviews
-    by anyone but TRUSTED_REVIEWERS are ignored entirely."""
+    each linked item of an automated project, after commit (D10). A review
+    counts for an item when its author is a TRUSTED_REVIEWER, the repository
+    is private, or the reviewer's GitHub account is linked to an active member
+    of the item's workspace; otherwise it does nothing for that item."""
     review = payload.get("review") or {}
-    if review.get("author_association") not in TRUSTED_REVIEWERS:
-        return
+    reviewer = review.get("user") or {}
+    trusted = review.get("author_association") in TRUSTED_REVIEWERS or payload["repository"].get("private")
     state = str(review.get("state") or "").lower()
     submitted_at = parse_datetime(review.get("submitted_at") or "")
     repo = payload["repository"]["full_name"]
@@ -446,6 +456,8 @@ def automate_review(payload, links):
 
     copy_to = []
     for link in links:
+        if not trusted and not workspace_user_for_github_id(link.workspace_id, reviewer.get("id")):
+            continue
         last = link.last_review_submitted_at
         # Case 24: only a newer approve/changes-requested review decides;
         # comment-only reviews never block an earlier decision.
@@ -468,7 +480,6 @@ def automate_review(payload, links):
         # Imported here: the task module imports this one.
         from plane.bgtasks.github_review_task import copy_github_review_to_issues
 
-        reviewer = review.get("user") or {}
         transaction.on_commit(
             partial(
                 copy_github_review_to_issues.delay,
