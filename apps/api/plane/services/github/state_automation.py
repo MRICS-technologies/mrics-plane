@@ -290,7 +290,7 @@ def move(issue, event, settings, context, actor_id, transition_at, github_pr=Non
     )
     requested = {"state_id": str(issue.state_id)}
     if github_pr:
-        # track_state appends " via GitHub PR #N" to the activity.
+        # track_state then says "updated the state via GitHub PR #N to".
         requested["github_pr"] = github_pr
     transaction.on_commit(
         partial(

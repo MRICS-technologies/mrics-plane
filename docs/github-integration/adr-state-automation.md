@@ -73,8 +73,8 @@ Humans keep moving items by hand, which is what the request exists to remove. Th
 ## Consequences
 
 - One additive migration (`0135`); no new service, queue or setting outside the DB.
-- Upstream Plane edit: `track_state` appends ` via GitHub PR #N` to the state activity comment when
-  `requested_data` carries `github_pr`. The web does not display that comment yet.
+- Upstream Plane edit: `track_state` writes the state activity comment as `updated the state via GitHub PR #N to`
+  when `requested_data` carries `github_pr`. The web does not display that comment yet.
 - The GitHub Apps must subscribe to `pull_request_review` (owner action); without it review rules silently never
   fire.
 - Automation errors roll the delivery back with the link updates; GitHub shows a failed delivery and can redeliver.

@@ -218,10 +218,11 @@ def track_state(
         new_state = State.objects.filter(pk=requested_state_id, project_id=project_id).first()
         old_state = State.objects.filter(pk=current_state_id, project_id=project_id).first()
         comment = "updated the state to"
-        # MRICS: a move made by GitHub state automation says which PR did it.
+        # MRICS: a move made by GitHub state automation says which PR did it
+        # ("<comment> <new state>" reads "updated the state via GitHub PR #17 to In Review").
         github_pr = requested_data.get("github_pr")
         if isinstance(github_pr, dict) and github_pr.get("number"):
-            comment += f" via GitHub PR #{github_pr['number']}"
+            comment = f"updated the state via GitHub PR #{github_pr['number']} to"
 
         issue_activities.append(
             IssueActivity(

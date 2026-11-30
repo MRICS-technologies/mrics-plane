@@ -325,7 +325,7 @@ class TestPullRequestLifecycle:
         )
         (activity,) = IssueActivity.objects.filter(issue=issue)
         assert (activity.field, activity.old_value, activity.new_value) == ("state", "Todo", "In Review")
-        assert activity.comment == "updated the state to via GitHub PR #17"
+        assert activity.comment == "updated the state via GitHub PR #17 to"
 
     @pytest.mark.django_db
     def test_case_17_synchronize_edited_and_labeled_change_nothing(
