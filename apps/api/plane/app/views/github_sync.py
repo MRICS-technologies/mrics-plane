@@ -376,6 +376,9 @@ class IssueGitLinkViewSet(BaseViewSet):
 class IssueCreateBranchEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, issue_id):
+        # The permission check is on the URL's project: the item must be in it.
+        if not Issue.issue_objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
+            return Response(status=status.HTTP_404_NOT_FOUND)
         branch_name = request.data.get("branch_name")
         if not branch_name:
             return Response({"error": "branch_name is required"}, status=status.HTTP_400_BAD_REQUEST)

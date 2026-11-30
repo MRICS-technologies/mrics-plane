@@ -37,6 +37,7 @@ from plane.db.models import (
     State,
     User,
     WorkItemWorklog,
+    Workspace,
     WorkspaceMember,
 )
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
@@ -907,6 +908,32 @@ class TestBranchLinkedRule:
             issue.save(update_fields=["state"])
             assert session_client.post(url, {"branch_name": "feature/b"}, format="json").status_code == 200
         assert _state_of(issue) == "Testing"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("where", ["other_project", "other_workspace"])
+    def test_item_outside_the_url_project_is_a_404_and_is_never_linked_or_moved(
+        self, session_client, github, workspace, project, create_user, automation, where, activity_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        owner = create_user
+        if where == "other_workspace":
+            owner = User.objects.create(email="victim@example.com", username="victim")
+            workspace_b = Workspace.objects.create(name="Victim", owner=owner, slug="victim-workspace")
+        project_b = _make_project(workspace_b if where == "other_workspace" else workspace, owner, "Victim", "VI")
+        states_b = _make_states(project_b)
+        _enable(project_b, states_b)
+        victim = _make_issue(project_b, states_b["Todo"], owner)
+
+        url = _create_branch_url(workspace.slug, project.id, victim.id)
+        with (
+            patch("plane.app.views.github_sync.GitHubClient.get_branch_sha", return_value="c0"),
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            response = session_client.post(url, {"branch_name": "feature/vi-1"}, format="json")
+        assert response.status_code == 404
+        assert not IssueGitLink.objects.filter(issue=victim).exists()
+        assert _state_of(victim) == "Todo"
+        activity_delay.assert_not_called()
 
     @pytest.mark.django_db
     def test_already_linked_branch_is_idempotent_and_runs_no_rule(
