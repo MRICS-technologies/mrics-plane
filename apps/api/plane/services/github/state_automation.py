@@ -198,6 +198,22 @@ def load_settings(project_id):
     )
 
 
+def default_targets(project_id):
+    """D3: the targets a project's settings row starts from."""
+
+    def first(group):
+        states = State.objects.filter(project_id=project_id, group=group).order_by("sequence")
+        return states.values_list("id", flat=True).first()
+
+    return {
+        "branch_linked_state_id": first("started"),
+        "ready_for_review_state_id": None,
+        "changes_requested_state_id": first("unstarted"),
+        "approved_state_id": None,
+        "merged_state_id": first("completed"),
+    }
+
+
 def resolve_actor(issue, github_user_ids, branch_link=None):
     """D7: the first GitHub user (by numeric id) whose linked Plane account is
     an active member of the item's workspace, else the branch link's creator,

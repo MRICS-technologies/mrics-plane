@@ -1216,3 +1216,158 @@ class TestReviewCopyTask:
         WorkspaceMember.objects.create(workspace=workspace, member=reviewer, role=15)
         _copy_review([issue.id], review_id=2)
         assert IssueComment.objects.get(issue=issue, external_id="review:2").actor_id == reviewer.id
+
+
+# ---------------------------------------------------------------------------
+# Settings API
+# ---------------------------------------------------------------------------
+
+
+def _settings_url(slug, project_id):
+    return f"/api/workspaces/{slug}/projects/{project_id}/github/state-automation/"
+
+
+def _join(api_client, workspace, project, role):
+    """A fresh user with this project role (None: not even a workspace member)."""
+    user = User.objects.create(email=f"role-{role}@example.com", username=f"role-{role}")
+    if role is not None:
+        WorkspaceMember.objects.create(workspace=workspace, member=user, role=role)
+        ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=role, is_active=True)
+    api_client.force_authenticate(user=user)
+    return api_client
+
+
+@pytest.mark.contract
+class TestStateAutomationSettingsAPI:
+    @pytest.mark.django_db
+    def test_get_without_a_row_returns_the_d3_defaults_and_creates_nothing(
+        self, session_client, workspace, project, states
+    ):
+        response = session_client.get(_settings_url(workspace.slug, project.id))
+        assert response.status_code == 200
+        assert response.json() == {
+            "id": None,
+            "enabled": False,
+            "branch_linked_state_id": str(states["In Progress"].id),
+            "ready_for_review_state_id": None,
+            "changes_requested_state_id": str(states["Todo"].id),
+            "approved_state_id": None,
+            "merged_state_id": str(states["Done"].id),
+            "merge_rule": "all_linked",
+            "target_branch": "",
+            "updated_at": None,
+        }
+        assert not GithubStateAutomation.objects.exists()
+
+    @pytest.mark.django_db
+    def test_first_patch_creates_the_row_from_defaults_then_applies_the_body(
+        self, session_client, workspace, project, states
+    ):
+        url = _settings_url(workspace.slug, project.id)
+        response = session_client.patch(
+            url, {"enabled": True, "ready_for_review_state_id": str(states["In Review"].id)}, format="json"
+        )
+        assert response.status_code == 200, response.data
+        row = GithubStateAutomation.objects.get(project=project)
+        assert row.enabled is True
+        assert row.workspace_id == workspace.id
+        assert (row.branch_linked_state_id, row.ready_for_review_state_id) == (
+            states["In Progress"].id,
+            states["In Review"].id,
+        )
+        assert (row.changes_requested_state_id, row.approved_state_id, row.merged_state_id) == (
+            states["Todo"].id,
+            None,
+            states["Done"].id,
+        )
+        assert response.json()["id"] == str(row.id) and response.json()["updated_at"]
+
+        response = session_client.patch(
+            url, {"merged_state_id": None, "merge_rule": "closes_only", "target_branch": "release/v2"}, format="json"
+        )
+        assert response.status_code == 200, response.data
+        row.refresh_from_db()
+        assert (row.enabled, row.merged_state_id, row.merge_rule, row.target_branch) == (
+            True,
+            None,
+            "closes_only",
+            "release/v2",
+        )
+        assert response.json()["ready_for_review_state_id"] == str(states["In Review"].id)
+        assert GithubStateAutomation.objects.count() == 1
+
+    @pytest.mark.django_db
+    def test_concurrent_first_patch_re_reads_the_row_the_other_request_created(
+        self, session_client, workspace, project, states
+    ):
+        from plane.app.views import github_sync
+
+        winner = GithubStateAutomation.objects.create(project=project, enabled=False)
+        real = github_sync.GithubStateAutomationEndpoint._locked_row
+        with patch.object(
+            github_sync.GithubStateAutomationEndpoint, "_locked_row", side_effect=[None, real(project.id)]
+        ):
+            response = session_client.patch(_settings_url(workspace.slug, project.id), {"enabled": True}, format="json")
+        assert response.status_code == 200, response.data
+        assert response.json()["id"] == str(winner.id)
+        assert GithubStateAutomation.objects.get().enabled is True
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"unknown": 1},
+            {"enabled": True, "project_id": "x"},
+            {"enabled": None},
+            {"merge_rule": "everything"},
+            {"target_branch": "a" * 256},
+            {"target_branch": "has space"},
+            {"target_branch": "feature/../main"},
+            {"merged_state_id": "not-a-uuid"},
+            {"merged_state_id": str(uuid.uuid4())},
+        ],
+    )
+    def test_invalid_body_is_a_400_field_error(self, session_client, workspace, project, states, body):
+        response = session_client.patch(_settings_url(workspace.slug, project.id), body, format="json")
+        assert response.status_code == 400
+        assert set(response.json()) <= set(body)
+        assert not GithubStateAutomation.objects.exists()
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("which", ["other_project", "triage", "deleted"])
+    def test_state_must_be_a_live_state_of_this_project(
+        self, session_client, workspace, project, states, create_user, which
+    ):
+        if which == "other_project":
+            state = _make_states(_make_project(workspace, create_user, "Other", "OT"))["Done"]
+        elif which == "triage":
+            state = states["Triage"]
+        else:
+            state = states["Done"]
+            State.all_state_objects.filter(pk=state.pk).update(deleted_at=timezone.now())
+        response = session_client.patch(
+            _settings_url(workspace.slug, project.id), {"merged_state_id": str(state.id)}, format="json"
+        )
+        assert response.status_code == 400
+        assert list(response.json()) == ["merged_state_id"]
+
+    @pytest.mark.django_db
+    def test_member_can_read_but_not_change(self, api_client, workspace, project, states):
+        client = _join(api_client, workspace, project, role=15)
+        assert client.get(_settings_url(workspace.slug, project.id)).status_code == 200
+        response = client.patch(_settings_url(workspace.slug, project.id), {"enabled": True}, format="json")
+        assert response.status_code == 403
+        assert not GithubStateAutomation.objects.exists()
+
+    @pytest.mark.django_db
+    def test_guest_cannot_read(self, api_client, workspace, project, states):
+        client = _join(api_client, workspace, project, role=5)
+        assert client.get(_settings_url(workspace.slug, project.id)).status_code == 403
+
+    @pytest.mark.django_db
+    def test_outsider_can_neither_read_nor_change(self, api_client, workspace, project, states):
+        client = _join(api_client, workspace, project, role=None)
+        url = _settings_url(workspace.slug, project.id)
+        assert client.get(url).status_code in (403, 404)
+        assert client.patch(url, {"enabled": True}, format="json").status_code in (403, 404)
+        assert not GithubStateAutomation.objects.exists()

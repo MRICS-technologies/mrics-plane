@@ -7,6 +7,7 @@ from django.urls import path
 from plane.app.views import (
     RepoProjectMappingViewSet,
     ProjectTeamRepositoryViewSet,
+    GithubStateAutomationEndpoint,
     IssueGitLinkViewSet,
     IssueCreateBranchEndpoint,
     GitHubWebhookView,
@@ -38,6 +39,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/github/team-repositories/<uuid:team_id>/",
         ProjectTeamRepositoryViewSet.as_view({"put": "update"}),
         name="github-project-team-repository-detail",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/github/state-automation/",
+        GithubStateAutomationEndpoint.as_view(),
+        name="github-state-automation",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/git-links/",

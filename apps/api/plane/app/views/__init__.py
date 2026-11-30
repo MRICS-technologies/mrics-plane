@@ -258,6 +258,7 @@ from .github_sync import (
     WorkspaceAvailableRepositoriesEndpoint,
     RepoProjectMappingViewSet,
     ProjectTeamRepositoryViewSet,
+    GithubStateAutomationEndpoint,
     IssueGitLinkViewSet,
     IssueCreateBranchEndpoint,
     GitHubWebhookView,

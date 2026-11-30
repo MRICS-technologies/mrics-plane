@@ -28,6 +28,7 @@ from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.github_sync import (
     GithubAppInstallationSerializer,
     GithubEnabledRepositorySerializer,
+    GithubStateAutomationSerializer,
     IssueGitLinkSerializer,
     ProjectTeamRepositoryWriteSerializer,
     RepoProjectMappingSerializer,
@@ -35,6 +36,7 @@ from plane.app.serializers.github_sync import (
 from plane.authentication.utils.host import base_host
 from plane.db.models import Issue, Project, ProjectTeam, Team, Workspace
 from plane.db.models.integration.github_sync import (
+    GithubStateAutomation,
     GithubWebhookDelivery,
     IssueGitLink,
     ProjectTeamRepository,
@@ -44,7 +46,13 @@ from plane.db.models.integration.github_app import GithubAppInstallation, Github
 from plane.services.github.client import GitHubClient
 from plane.services.github.credentials import get_github_app_credentials
 from plane.services.github.installations import soft_delete_installations
-from plane.services.github.state_automation import automate_branch_link, automate_pull_request, automate_review
+from plane.services.github.state_automation import (
+    TARGET_FIELDS,
+    automate_branch_link,
+    automate_pull_request,
+    automate_review,
+    default_targets,
+)
 from plane.services.github.team_repo import mapping_team_hints, pick_branch_mapping
 from plane.services.github.setup_state import (
     consume as consume_setup_state,
@@ -289,6 +297,52 @@ class ProjectTeamRepositoryViewSet(BaseViewSet):
                     project=project, team=team, defaults={"mapping": mapping}
                 )
         return Response(self._row(self._teams(slug, project_id).get(pk=team.pk)), status=status.HTTP_200_OK)
+
+
+class GithubStateAutomationEndpoint(BaseAPIView):
+    """A project's GitHub state automation. GET answers the D3 defaults with
+    enabled=false (and null id) until the first PATCH creates the row."""
+
+    @staticmethod
+    def _locked_row(project_id):
+        return GithubStateAutomation.objects.select_for_update().filter(project_id=project_id).first()
+
+    @staticmethod
+    def _data(row, project_id):
+        if row is None:
+            values = {"enabled": False, **default_targets(project_id), "merge_rule": "all_linked", "target_branch": ""}
+            return {"id": None, **values, "updated_at": None}
+        return {
+            "id": row.id,
+            "enabled": row.enabled,
+            **{f"{field}_state_id": getattr(row, f"{field}_state_id") for field in TARGET_FIELDS},
+            "merge_rule": row.merge_rule,
+            "target_branch": row.target_branch,
+            "updated_at": row.updated_at,
+        }
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        row = GithubStateAutomation.objects.filter(workspace__slug=slug, project_id=project_id).first()
+        return Response(self._data(row, project_id), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN])
+    def patch(self, request, slug, project_id):
+        serializer = GithubStateAutomationSerializer(data=request.data, context={"project_id": project_id})
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            row = self._locked_row(project_id)
+            if row is None:
+                try:
+                    with transaction.atomic():
+                        row = GithubStateAutomation.objects.create(project_id=project_id, **default_targets(project_id))
+                except IntegrityError:
+                    # A concurrent first PATCH created the live row.
+                    row = self._locked_row(project_id)
+            for field, value in serializer.validated_data.items():
+                setattr(row, field, value)
+            row.save()
+        return Response(self._data(row, project_id), status=status.HTTP_200_OK)
 
 
 # ---------------------------------------------------------------------------

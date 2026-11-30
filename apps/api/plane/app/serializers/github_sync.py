@@ -11,7 +11,8 @@ from rest_framework import serializers
 # Module imports
 from .base import BaseSerializer
 
-from plane.db.models.integration.github_sync import RepoProjectMapping, IssueGitLink
+from plane.db.models import State
+from plane.db.models.integration.github_sync import GithubStateAutomation, RepoProjectMapping, IssueGitLink
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
 
 # ---------------------------------------------------------------------------
@@ -199,3 +200,49 @@ class IssueGitLinkSerializer(BaseSerializer):
         model = IssueGitLink
         fields = "__all__"
         read_only_fields = ["id", "workspace", "project", "issue", "created_at", "updated_at"]
+
+
+class GithubStateAutomationSerializer(serializers.Serializer):
+    """PATCH body of a project's GitHub state automation; every key optional,
+    unknown keys rejected. Target states must be live, non-triage states of
+    the project in context["project_id"]; null means "do nothing"."""
+
+    STATE_FIELDS = tuple(
+        f"{field}_state_id"
+        for field in ("branch_linked", "ready_for_review", "changes_requested", "approved", "merged")
+    )
+
+    enabled = serializers.BooleanField(required=False)
+    branch_linked_state_id = serializers.UUIDField(required=False, allow_null=True)
+    ready_for_review_state_id = serializers.UUIDField(required=False, allow_null=True)
+    changes_requested_state_id = serializers.UUIDField(required=False, allow_null=True)
+    approved_state_id = serializers.UUIDField(required=False, allow_null=True)
+    merged_state_id = serializers.UUIDField(required=False, allow_null=True)
+    merge_rule = serializers.ChoiceField(choices=GithubStateAutomation.MERGE_RULE_CHOICES, required=False)
+    target_branch = serializers.CharField(required=False, allow_blank=True, max_length=255, trim_whitespace=False)
+
+    def to_internal_value(self, data):
+        unknown = set(data) - set(self.fields) if isinstance(data, dict) else set()
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in sorted(unknown)})
+        return super().to_internal_value(data)
+
+    def validate_target_branch(self, value):
+        if ".." in value or any(char.isspace() for char in value):
+            raise serializers.ValidationError("Must be a branch name: no whitespace and no '..'.")
+        return value
+
+    def validate(self, attrs):
+        requested = {field: attrs[field] for field in self.STATE_FIELDS if attrs.get(field)}
+        # State.objects: live (not soft-deleted) and never triage.
+        live = set(
+            State.objects.filter(project_id=self.context["project_id"], pk__in=requested.values()).values_list(
+                "id", flat=True
+            )
+        )
+        errors = {
+            field: ["Must be a state of this project."] for field, state_id in requested.items() if state_id not in live
+        }
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
