@@ -174,6 +174,9 @@ def decide_transition(current, event, settings, context):
 # ---------------------------------------------------------------------------
 
 TARGET_FIELDS = ("branch_linked", "ready_for_review", "changes_requested", "approved", "merged")
+# On a public repository any GitHub account can submit a review; only the
+# repository's owner, organization members and collaborators count.
+TRUSTED_REVIEWERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 SKIPPED_NOTE = "GitHub automation skipped: the target state was deleted"
 
 
@@ -434,8 +437,11 @@ def automate_branch_link(issue_id, actor_id):
 def automate_review(payload, links):
     """Run the rules for a submitted review on every live link of its PR
     (locked, issue-id order). Changes requested also copies the review to
-    each linked item of an automated project, after commit (D10)."""
+    each linked item of an automated project, after commit (D10). Reviews
+    by anyone but TRUSTED_REVIEWERS are ignored entirely."""
     review = payload.get("review") or {}
+    if review.get("author_association") not in TRUSTED_REVIEWERS:
+        return
     state = str(review.get("state") or "").lower()
     submitted_at = parse_datetime(review.get("submitted_at") or "")
     repo = payload["repository"]["full_name"]

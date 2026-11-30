@@ -37,6 +37,7 @@ Every item linked to the PR is checked on its own: a shared branch moves each it
 
 ### Reviews
 
+- Only reviews whose GitHub `author_association` is `OWNER`, `MEMBER` or `COLLABORATOR` count. Any other review (a contributor, first-time contributor or anyone on a public repository) moves nothing and is not copied into Plane.
 - Only the newest approve / changes-requested review per item decides. A review submitted earlier than the last one Plane applied for that item (for example one reviewer's changes request delivered after another's approval) does not move it.
 - **Changes requested** copies the review into a Plane comment on **every** linked item of a project with automation on, including items that do not move (already Todo or earlier, Done, Cancelled). The copy runs in the background after the webhook answers.
 

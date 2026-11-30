@@ -1060,6 +1060,7 @@ def _review_payload(
     action="submitted",
     number=17,
     head="feature/tp-1",
+    author_association="MEMBER",
 ):
     return {
         "action": action,
@@ -1079,6 +1080,7 @@ def _review_payload(
             "submitted_at": submitted_at or _tick(),
             "html_url": f"https://github.com/{REPO}/pull/{number}#pullrequestreview-{review_id}",
             "user": {"id": reviewer_id, "login": "octo-reviewer"},
+            "author_association": author_association,
         },
     }
 
@@ -1170,6 +1172,34 @@ class TestReviewRules:
 
         _review(api_client, github, django_capture_on_commit_callbacks, review_id=3)
         assert _state_of(issue) == "Todo"
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
+    def test_reviews_by_owners_members_and_collaborators_count(
+        self, api_client, github, issue, automation, association, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        _review(api_client, github, django_capture_on_commit_callbacks, author_association=association)
+        assert _state_of(issue) == "Todo"
+        review_copy_delay.assert_called_once()
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("association", ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", "missing"])
+    def test_review_by_anyone_else_moves_nothing_and_is_not_copied(
+        self, api_client, github, issue, automation, association, review_copy_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        # On a public repository any GitHub account can request changes.
+        _in_review(api_client, github, [issue], django_capture_on_commit_callbacks)
+        payload = _review_payload(github, author_association=association)
+        if association == "missing":
+            del payload["review"]["author_association"]
+        with django_capture_on_commit_callbacks(execute=True):
+            _send(api_client, github, payload, event="pull_request_review")
+        assert _state_of(issue) == "In Review"
+        review_copy_delay.assert_not_called()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").last_review_submitted_at is None
 
     @pytest.mark.django_db
     def test_case_25_dismissed_review_changes_nothing(
