@@ -308,6 +308,25 @@ class TestPullRequestLifecycle:
         assert call["issue_id"] == str(issue.id) and call["notification"] is True
 
     @pytest.mark.django_db
+    def test_state_activity_says_via_github_pr_and_the_extra_key_adds_nothing(self, issue, states):
+        from plane.bgtasks.issue_activities_task import issue_activity
+
+        issue_activity(
+            type="issue.activity.updated",
+            requested_data=json.dumps(
+                {"state_id": str(states["In Review"].id), "github_pr": {"repo": REPO, "number": 17}}
+            ),
+            current_instance=json.dumps({"state_id": str(states["Todo"].id)}),
+            issue_id=str(issue.id),
+            actor_id=str(issue.created_by_id),
+            project_id=str(issue.project_id),
+            epoch=int(timezone.now().timestamp()),
+        )
+        (activity,) = IssueActivity.objects.filter(issue=issue)
+        assert (activity.field, activity.old_value, activity.new_value) == ("state", "Todo", "In Review")
+        assert activity.comment == "updated the state to via GitHub PR #17"
+
+    @pytest.mark.django_db
     def test_case_17_synchronize_edited_and_labeled_change_nothing(
         self, api_client, github, issue, automation, activity_delay, django_capture_on_commit_callbacks
     ):
