@@ -74,7 +74,7 @@ Before the first `PATCH`, `GET` returns `enabled: false`, the defaults above and
 | D4  | Merge moves every branch-linked item; title-only matches need a Closes keyword. Setting: `all_linked` / `closes_only`.        |
 | D5  | Done only for merges into the target branch (default: the repository's default branch).                                       |
 | D6  | Forward only, except the two back-to-work rules; never touch completed/cancelled items.                                       |
-| D7  | Actor: the PR author's Plane user, else the branch link's creator, else the item's creator.                                   |
+| D7  | Actor: the PR author's Plane user, else the branch link's creator, else the item's creator, else the workspace owner.         |
 | D8  | An item with several open PRs reaches Done only when its last one merges; earlier merges say "k of m".                        |
 | D9  | One merge comment per item per PR.                                                                                            |
 | D10 | Changes requested → Todo, and the review is copied into Plane.                                                                |

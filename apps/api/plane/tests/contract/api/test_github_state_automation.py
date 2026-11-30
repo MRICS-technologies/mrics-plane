@@ -870,6 +870,39 @@ class TestPlaneStructureAndAttribution:
         assert call["actor_id"] == str(issue.created_by_id)
 
     @pytest.mark.django_db
+    @pytest.mark.parametrize("inactive", ["user", "membership"])
+    def test_case_30_inactive_github_user_or_membership_falls_back_to_branch_link_creator(
+        self, api_client, github, workspace, issue, automation, inactive, activity_delay,
+        django_capture_on_commit_callbacks,
+    ):  # fmt: skip
+        author = User.objects.create(email="author@example.com", username="author", is_active=inactive != "user")
+        WorkspaceMember.objects.create(workspace=workspace, member=author, role=15, is_active=inactive != "membership")
+        Account.objects.create(
+            user=author, provider="github", provider_account_id=str(AUTHOR_GITHUB_ID), access_token=""
+        )
+        linker = User.objects.create(email="linker@example.com", username="linker")
+        WorkspaceMember.objects.create(workspace=workspace, member=linker, role=15)
+        _link_branch(issue, user=linker)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, action="ready_for_review")
+        (call,) = _state_calls(activity_delay)
+        assert call["actor_id"] == str(linker.id)
+
+    @pytest.mark.django_db
+    def test_case_30_item_without_a_creator_falls_back_to_the_workspace_owner(
+        self, api_client, github, workspace, issue, automation, activity_delay, django_capture_on_commit_callbacks
+    ):
+        owner = User.objects.create(email="owner@example.com", username="owner")
+        Workspace.objects.filter(pk=workspace.pk).update(owner=owner)
+        Issue.all_objects.filter(pk=issue.pk).update(created_by=None)
+        # Title match: no branch link, and the PR author has no Plane account.
+        _deliver(api_client, github, django_capture_on_commit_callbacks, head="no-key", title="TP-1 work")
+        assert _state_of(issue) == "In Review"
+        (call,) = _state_calls(activity_delay)
+        assert uuid.UUID(call["actor_id"]) == owner.id
+        (session,) = WorkItemWorklog.objects.filter(issue=issue, source="auto_state", stopped_at__isnull=True)
+        assert session.logged_by_id == owner.id
+
+    @pytest.mark.django_db
     def test_case_31_merge_closes_the_auto_session_at_merged_at(
         self, api_client, github, issue, automation, django_capture_on_commit_callbacks
     ):

@@ -217,7 +217,7 @@ def default_targets(project_id):
 def resolve_actor(issue, github_user_ids, branch_link=None):
     """D7: the first GitHub user (by numeric id) whose linked Plane account is
     an active member of the item's workspace, else the branch link's creator,
-    else the item's creator."""
+    else the item's creator, else (never null) the workspace owner."""
     for github_id in github_user_ids:
         if not github_id:
             continue
@@ -236,7 +236,7 @@ def resolve_actor(issue, github_user_ids, branch_link=None):
         if user_id:
             return user_id
     linker_id = branch_link.created_by_id if branch_link else None
-    return auto_state_actor_id(issue, linker_id) or issue.created_by_id
+    return auto_state_actor_id(issue, linker_id) or issue.created_by_id or issue.workspace.owner_id
 
 
 def branch_link_for(issue_id, repo, head_ref):
