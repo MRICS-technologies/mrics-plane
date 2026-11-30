@@ -1,0 +1,189 @@
+openapi: 3.1.0
+info:
+  title: MRICS Plane GitHub state automation
+  version: 1.0.0
+  description: >-
+    Per-project settings for moving work items when their linked GitHub branch,
+    pull request or review moves. App API (session authenticated), not part of
+    the generated /api/v1 spec. See state-automation.md.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: https://stage.plane.mrics.art
+security:
+  - session: []
+paths:
+  /api/workspaces/{slug}/projects/{project_id}/github/state-automation/:
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getGithubStateAutomation
+      summary: Read the project's state automation settings
+      description: >-
+        Project admins and members. Without a saved row, returns enabled=false,
+        the defaults the first PATCH would save, and null id/updated_at.
+      responses:
+        "200":
+          description: Current settings or the defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateAutomation"
+              example:
+                id: null
+                enabled: false
+                branch_linked_state_id: 6c9a1f0e-1d0b-4c0a-9a3e-2f3b1c2d4e5f
+                ready_for_review_state_id: null
+                changes_requested_state_id: 0b2f6a4e-7c1d-4e2a-8f3b-9d8c7b6a5e4f
+                approved_state_id: null
+                merged_state_id: 3e4d5c6b-7a8f-4e9d-8c7b-6a5f4e3d2c1b
+                merge_rule: all_linked
+                target_branch: ""
+                updated_at: null
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: updateGithubStateAutomation
+      summary: Change the project's state automation settings
+      description: >-
+        Project admins only. Partial: send only the keys to change. The first
+        PATCH creates the row from the defaults, then applies the body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StateAutomationUpdate"
+            example:
+              enabled: true
+              ready_for_review_state_id: 9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f
+      responses:
+        "200":
+          description: Saved settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateAutomation"
+        "400":
+          description: Field errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FieldErrors"
+              example:
+                merged_state_id:
+                  - Must be a state of this project.
+                unknown:
+                  - Unknown field.
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session-id
+  responses:
+    Forbidden:
+      description: Not a project admin (PATCH), a guest, or not a member.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+  schemas:
+    StateId:
+      description: A live, non-triage state of this project; null means "do nothing".
+      type:
+        - string
+        - "null"
+      format: uuid
+    StateAutomationUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        branch_linked_state_id:
+          $ref: "#/components/schemas/StateId"
+        ready_for_review_state_id:
+          $ref: "#/components/schemas/StateId"
+        changes_requested_state_id:
+          $ref: "#/components/schemas/StateId"
+        approved_state_id:
+          $ref: "#/components/schemas/StateId"
+        merged_state_id:
+          $ref: "#/components/schemas/StateId"
+        merge_rule:
+          type: string
+          enum:
+            - all_linked
+            - closes_only
+        target_branch:
+          description: Branch whose merges count as done; empty means the repository's default branch.
+          type: string
+          maxLength: 255
+          pattern: "^(?!.*\\.\\.)\\S*$"
+    StateAutomation:
+      type: object
+      required:
+        - id
+        - enabled
+        - branch_linked_state_id
+        - ready_for_review_state_id
+        - changes_requested_state_id
+        - approved_state_id
+        - merged_state_id
+        - merge_rule
+        - target_branch
+        - updated_at
+      properties:
+        id:
+          description: Null until the first PATCH.
+          type:
+            - string
+            - "null"
+          format: uuid
+        enabled:
+          type: boolean
+        branch_linked_state_id:
+          $ref: "#/components/schemas/StateId"
+        ready_for_review_state_id:
+          $ref: "#/components/schemas/StateId"
+        changes_requested_state_id:
+          $ref: "#/components/schemas/StateId"
+        approved_state_id:
+          $ref: "#/components/schemas/StateId"
+        merged_state_id:
+          $ref: "#/components/schemas/StateId"
+        merge_rule:
+          type: string
+          enum:
+            - all_linked
+            - closes_only
+        target_branch:
+          type: string
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+    FieldErrors:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
