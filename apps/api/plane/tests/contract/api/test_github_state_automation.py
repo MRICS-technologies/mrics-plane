@@ -428,25 +428,46 @@ class TestPullRequestLifecycle:
     def test_case_21_merged_revert_pr_only_comments(
         self, api_client, github, issue, states, automation, django_capture_on_commit_callbacks
     ):
+        automation.merge_rule = "closes_only"
+        automation.save(update_fields=["merge_rule"])
         _link_branch(issue)
-        _deliver(api_client, github, django_capture_on_commit_callbacks, **_merged())
+        _deliver(api_client, github, django_capture_on_commit_callbacks, body="Closes TP-1", **_merged())
         assert _state_of(issue) == "Done"
-        # GitHub's revert PR: its own branch, the original title, and here
-        # even the original "Closes" line. Merging it never reopens anything.
+        # The change is being reverted, so a human puts the item back to work.
+        issue.state = states["In Progress"]
+        issue.save(update_fields=["state"])
+        # GitHub's revert PR: its own branch, the original title (a title
+        # match) and a "Reverts" body with no Closes keyword: comment only.
         _deliver(
             api_client, github, django_capture_on_commit_callbacks,
-            number=18, head="revert-17-feature/tp-1", title='Revert "TP-1 work"', body="Closes TP-1", **_merged(),
+            number=18, head="revert-17-feature/tp-1", title='Revert "TP-1 work"', body=f"Reverts {REPO}#17",
+            **_merged(),
         )  # fmt: skip
-        assert _state_of(issue) == "Done"
+        assert IssueGitLink.objects.get(issue=issue, kind="pr", pr_number=18).state == "merged"
+        assert _state_of(issue) == "In Progress"
         assert [c.external_id for c in _comments(issue)] == [f"pr-merged:{REPO}#17", f"pr-merged:{REPO}#18"]
 
     @pytest.mark.django_db
-    def test_case_22_branch_deleted_is_ignored(self, api_client, github, issue, automation):
+    def test_case_22_branch_deleted_after_merge_is_ignored(
+        self, api_client, github, issue, automation, activity_delay, django_capture_on_commit_callbacks
+    ):
         _link_branch(issue)
-        payload = {"ref": "feature/tp-1", "ref_type": "branch", "installation": {"id": 92001}}
-        _send(api_client, github, payload, event="delete")
-        assert _state_of(issue) == "Todo"
+        _deliver(api_client, github, django_capture_on_commit_callbacks, **_merged())
+        assert _state_of(issue) == "Done"
+        activity_delay.reset_mock()
+        # GitHub deletes the merged branch and sends a `delete` event.
+        payload = {
+            "ref": "feature/tp-1",
+            "ref_type": "branch",
+            "installation": {"id": github.installation.installation_id},
+            "repository": {"id": github.repository.github_repository_id, "full_name": REPO},
+        }
+        _deliver(api_client, github, django_capture_on_commit_callbacks, event="delete", payload=payload)
+        assert _state_of(issue) == "Done"
+        assert len(_comments(issue)) == 1
+        activity_delay.assert_not_called()
         assert IssueGitLink.objects.filter(issue=issue, kind="branch").exists()
+        assert IssueGitLink.objects.get(issue=issue, kind="pr").state == "merged"
 
     @pytest.mark.django_db
     def test_case_23_bot_pr_only_acts_on_items_it_links(
@@ -765,11 +786,36 @@ class TestLinkingShapes:
         assert _state_of(issue) == "Done"
 
     @pytest.mark.django_db
+    def test_case_14_closes_naming_a_same_key_item_in_another_workspace_is_ignored(
+        self, api_client, github, issue, automation, django_capture_on_commit_callbacks
+    ):
+        owner = User.objects.create(email="foreign@example.com", username="foreign")
+        foreign_workspace = Workspace.objects.create(name="Foreign", owner=owner, slug="foreign-workspace")
+        foreign_project = _make_project(foreign_workspace, owner, "Foreign", "TP")
+        foreign_states = _make_states(foreign_project)
+        _enable(foreign_project, foreign_states)
+        # TP-1 and TP-2 of the other workspace; this workspace has only TP-1.
+        foreign = [_make_issue(foreign_project, foreign_states["Todo"], owner, name) for name in ("one", "two")]
+        _link_branch(issue)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, body="Closes TP-2", **_merged())
+        _deliver(
+            api_client, github, django_capture_on_commit_callbacks,
+            number=18, head="no-key", title="TP-2 work", body="Closes TP-2", **_merged(),
+        )  # fmt: skip
+        assert [_state_of(item) for item in foreign] == ["Todo", "Todo"]
+        assert not IssueGitLink.all_objects.filter(issue__in=foreign).exists()
+        assert not IssueComment.all_objects.filter(workspace=foreign_workspace).exists()
+        assert _state_of(issue) == "Done"
+
+    @pytest.mark.django_db
     def test_case_15_closes_is_read_from_title_and_body_only(
         self, api_client, github, issue, automation, django_capture_on_commit_callbacks
     ):
         # v1 never reads commit messages (they are not in the pull_request
         # payload); a title-only item whose PR text has no keyword stays put.
+        # Nothing reads `commits` today, so this cannot fail yet: it pins the
+        # documented out-of-scope rule (state-automation.md) for whoever adds
+        # commit parsing later.
         payload = _pr_payload(github, head="no-key", title="TP-1 work", **_merged())
         payload["pull_request"]["head"]["label"] = "acme:closes-TP-1"
         payload["commits"] = [{"message": "Closes TP-1"}]
