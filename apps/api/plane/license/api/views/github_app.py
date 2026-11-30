@@ -31,16 +31,17 @@ from plane.services.github.installations import soft_delete_installations
 from plane.services.github.setup_state import consume as consume_setup_state, issue as issue_setup_state
 from plane.utils.cache import invalidate_cache
 
-# GitHub App manifest defaults (Phase 1 scope only): branch creation, reading
-# repo metadata, and reading PRs for link correlation. No `administration`,
-# no PR/issue write access.
+# GitHub App manifest defaults: branch creation, reading repo metadata, and
+# reading PRs and their reviews (`pull_requests: read` covers both) for link
+# correlation and state automation. No `administration`, no PR/issue write
+# access.
 #
 # NOTE (GitHub manifest rules): `installation` and `installation_repositories`
 # MUST NOT be listed in default_events -- GitHub rejects the manifest with
 # "Default events unsupported" and delivers those lifecycle events to every
 # app automatically.
 MANIFEST_DEFAULT_PERMISSIONS = {"contents": "write", "metadata": "read", "pull_requests": "read"}
-MANIFEST_DEFAULT_EVENTS = ["pull_request", "push"]
+MANIFEST_DEFAULT_EVENTS = ["pull_request", "pull_request_review", "push"]
 
 
 def _reset_on_app_id_change(values) -> int:
