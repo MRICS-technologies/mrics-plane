@@ -451,7 +451,7 @@ def automate_review(payload, links):
         if state == "changes_requested":
             copy_to.append(str(issue.id))
 
-    if copy_to:
+    if copy_to and review.get("id"):
         # Imported here: the task module imports this one.
         from plane.bgtasks.github_review_task import copy_github_review_to_issues
 
