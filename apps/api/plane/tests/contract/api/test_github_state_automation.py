@@ -914,6 +914,21 @@ class TestPlaneStructureAndAttribution:
         session.refresh_from_db()
         assert session.stopped_at == merged_at
 
+    @pytest.mark.django_db
+    def test_case_31_late_merge_delivery_closes_a_session_started_after_merged_at(
+        self, api_client, github, issue, automation, django_capture_on_commit_callbacks
+    ):
+        # The merge happened, a human started the item, then the (late)
+        # delivery arrives: merged_at is before the session, so it must end now.
+        _link_branch(issue)
+        _deliver(api_client, github, django_capture_on_commit_callbacks)
+        session = WorkItemWorklog.objects.get(issue=issue, source="auto_state", stopped_at__isnull=True)
+        merged_at = session.started_at - timedelta(minutes=5)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, **_merged(at=merged_at.isoformat()))
+        assert _state_of(issue) == "Done"
+        session.refresh_from_db()
+        assert session.stopped_at is not None and session.stopped_at > session.started_at
+
 
 # ---------------------------------------------------------------------------
 # Branch create/link endpoint

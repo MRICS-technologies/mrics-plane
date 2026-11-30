@@ -22,7 +22,12 @@ from django.utils.dateparse import parse_datetime
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.db.models import Account, Issue, IssueActivity, IssueComment, State
 from plane.db.models.integration.github_sync import GithubStateAutomation, IssueGitLink
-from plane.db.models.time_tracking import auto_state_actor_id, lock_issue_for_transition, sync_auto_state_worklog
+from plane.db.models.time_tracking import (
+    active_auto_state_worklog,
+    auto_state_actor_id,
+    lock_issue_for_transition,
+    sync_auto_state_worklog,
+)
 
 # Forward order by group, then `sequence` inside a group. Completed and
 # cancelled items are never moved (humans win, D6).
@@ -372,9 +377,7 @@ def automate_pull_request(payload, links):
     base_ref = (pr.get("base") or {}).get("ref") or ""
     head_ref = (pr.get("head") or {}).get("ref") or ""
     text = f"{pr.get('title') or ''}\n{pr.get('body') or ''}"
-    # Case 31: a merge ends the running auto session when it merged.
     merged_at = parse_datetime(pr.get("merged_at") or "") if merged else None
-    transition_at = merged_at or timezone.now()
     github_pr = {"repo": repo, "number": pr.get("number")}
 
     for link in sorted(links, key=lambda link: link.issue_id):
@@ -386,6 +389,13 @@ def automate_pull_request(payload, links):
         issue = lock_live_item(link.issue_id)
         if issue is None:
             continue
+        # Case 31: a merge ends the running auto session when it merged. A
+        # session started at or after merged_at (a late delivery) cannot end
+        # then -- it would be skipped and keep running -- so it ends now.
+        transition_at = merged_at or timezone.now()
+        session = active_auto_state_worklog(issue.id) if merged_at else None
+        if session and session.started_at >= merged_at:
+            transition_at = timezone.now()
         actor_id = resolve_actor(issue, [(pr.get("user") or {}).get("id")], branch_link_for(issue.id, repo, head_ref))
         context = EventContext(
             is_draft=bool(pr.get("draft")),

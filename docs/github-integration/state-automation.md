@@ -33,7 +33,7 @@ Every item linked to the PR is checked on its own: a shared branch moves each it
   - `closes_only`: only items named that way move.
 - **Several PRs (D8)**: an item with another linked PR (in any repository) that is still open waits. Each merge comment says `(k of m)`: k merged PRs out of m merged or open PRs for that item (closed-unmerged PRs do not count). The last merge moves the item.
 - A revert PR merging adds its own merge comment and never reopens anything.
-- A merge closes the item's running automatic time-tracking session at `merged_at`, not at delivery time.
+- A merge closes the item's running automatic time-tracking session at `merged_at`, not at delivery time. A session that started at or after `merged_at` (the delivery arrived late) is closed at delivery time instead.
 
 ### Reviews
 
