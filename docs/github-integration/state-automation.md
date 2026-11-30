@@ -29,7 +29,7 @@ Every item linked to the PR is checked on its own: a shared branch moves each it
 
 - **Target branch**: the setting, or when blank, the repository's default branch from the webhook. Merging into anything else (feature → staging) only comments.
 - **Merge rule** (`merge_rule`):
-  - `all_linked` (default): every item linked through the branch moves. An item matched only by the issue key in the PR title or branch name moves only if the PR title or body says `Closes/Fixes/Resolves <ID>` for it (`Closes TP-12`, `fixes: tp-12`, case-insensitive).
+  - `all_linked` (default): every item linked through the branch moves. An item matched only by the issue key in the PR title or branch name moves only if the PR title or body says `Closes/Fixes/Resolves <ID>` for it (`Closes TP-12`, `fixes: tp-12`, case-insensitive). Once the PR's branch is linked to that item, its next PR event makes it a branch match.
   - `closes_only`: only items named that way move.
 - **Several PRs (D8)**: an item with another linked PR (in any repository) that is still open waits. Each merge comment says `(k of m)`: k merged PRs out of m merged or open PRs for that item (closed-unmerged PRs do not count). The last merge moves the item.
 - A revert PR merging adds its own merge comment and never reopens anything.

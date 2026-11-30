@@ -705,6 +705,21 @@ class TestLinkingShapes:
         assert _state_of(issue) == "Done"
 
     @pytest.mark.django_db
+    def test_title_match_becomes_a_branch_match_once_the_branch_is_linked(
+        self, api_client, github, issue, automation, django_capture_on_commit_callbacks
+    ):
+        _deliver(api_client, github, django_capture_on_commit_callbacks, head="feature/x", title="TP-1 work")
+        link = IssueGitLink.objects.get(issue=issue, kind="pr")
+        assert link.detected_via == "title"
+        # The user links the PR's branch from Plane: all_linked now merges it
+        # to Done without a Closes keyword.
+        _link_branch(issue, ref="feature/x")
+        _deliver(api_client, github, django_capture_on_commit_callbacks, head="feature/x", title="TP-1 work", **_merged())
+        link.refresh_from_db()
+        assert link.detected_via == "branch"
+        assert _state_of(issue) == "Done"
+
+    @pytest.mark.django_db
     def test_closes_only_merge_rule_skips_branch_linked_items_not_named(
         self, api_client, github, issue, automation, django_capture_on_commit_callbacks
     ):

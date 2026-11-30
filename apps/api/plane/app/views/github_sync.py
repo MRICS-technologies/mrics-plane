@@ -745,7 +745,15 @@ class GitHubWebhookView(BaseAPIView):
                     detected_via=detected_via,
                 )
             )
-        automate_pull_request(payload, [link for link in accepted if link])
+        # A title-matched PR whose branch is now linked to the item is a
+        # branch match from here on (D4: its merge needs no Closes keyword).
+        branch_issue_ids = {issue.id for _, issue, detected_via in resolved if detected_via == "branch"}
+        accepted = [link for link in accepted if link]
+        for link in accepted:
+            if link.detected_via == "title" and link.issue_id in branch_issue_ids:
+                link.detected_via = "branch"
+                link.save(update_fields=["detected_via", "updated_at"])
+        automate_pull_request(payload, accepted)
 
     def _process_pull_request_review(self, payload):
         # Only a submitted review decides anything; edited/dismissed don't (case 25).
