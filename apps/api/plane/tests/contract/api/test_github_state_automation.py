@@ -811,6 +811,26 @@ class TestPlaneStructureAndAttribution:
         assert not IssueComment.objects.filter(external_source="github").exists()
 
     @pytest.mark.django_db
+    @pytest.mark.parametrize("kind", ["draft", "triage", "archived_project"])
+    def test_draft_triage_and_archived_project_items_get_links_but_never_move(
+        self, api_client, github, project, issue, states, automation, kind, django_capture_on_commit_callbacks
+    ):
+        if kind == "draft":
+            Issue.all_objects.filter(pk=issue.pk).update(is_draft=True)
+        elif kind == "triage":
+            # An intake item not accepted yet.
+            Issue.all_objects.filter(pk=issue.pk).update(state=states["Triage"])
+        else:
+            Project.objects.filter(pk=project.pk).update(archived_at=timezone.now())
+        before = Issue.all_objects.get(pk=issue.pk).state_id
+        _link_branch(issue)
+        _deliver(api_client, github, django_capture_on_commit_callbacks)
+        _deliver(api_client, github, django_capture_on_commit_callbacks, **_merged())
+        assert IssueGitLink.objects.get(issue_id=issue.pk, kind="pr").state == "merged"
+        assert Issue.all_objects.get(pk=issue.pk).state_id == before
+        assert not IssueComment.all_objects.filter(issue_id=issue.pk).exists()
+
+    @pytest.mark.django_db
     @pytest.mark.parametrize("guard", ["suspended", "repo_disabled", "mapping_removed"])
     def test_case_29_inactive_installation_repo_or_mapping_is_a_noop(
         self, api_client, github, issue, automation, guard, django_capture_on_commit_callbacks

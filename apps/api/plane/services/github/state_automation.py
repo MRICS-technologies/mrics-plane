@@ -251,12 +251,14 @@ def branch_link_for(issue_id, repo, head_ref):
 
 
 def lock_live_item(issue_id):
-    """The row-locked item, or None if it is deleted or archived (case 28)."""
+    """The row-locked item, or None unless it is a live work item: not
+    deleted, archived (case 28), a draft, in triage (intake not accepted) or
+    in an archived project -- Plane's `Issue.issue_objects`."""
     try:
         issue = lock_issue_for_transition(issue_id)
     except Issue.DoesNotExist:
         return None
-    return None if issue.archived_at else issue
+    return issue if Issue.issue_objects.filter(pk=issue.pk).exists() else None
 
 
 def move(issue, event, settings, context, actor_id, transition_at, github_pr=None):

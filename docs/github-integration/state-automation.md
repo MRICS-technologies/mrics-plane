@@ -21,7 +21,7 @@ Design record: [adr-state-automation.md](./adr-state-automation.md). API contrac
 | PR merged into another branch                        | nothing, merge comment only                |                                                                                |
 | `synchronize`, `edited`, `labeled`, any other action | nothing                                    |                                                                                |
 
-"Forward" is Plane's group order, triage < backlog < unstarted < started < completed, then the state's position (`sequence`) inside its group. Items in a **completed** or **cancelled** state are never moved by automation. If a human moves an item out of Done again, it is a normal item again.
+"Forward" is Plane's group order, triage < backlog < unstarted < started < completed, then the state's position (`sequence`) inside its group. Items in a **completed** or **cancelled** state are never moved by automation, and neither are triage (intake not accepted yet) or draft items. If a human moves an item out of Done again, it is a normal item again.
 
 Every item linked to the PR is checked on its own: a shared branch moves each item from its own current state, using its **own project's** settings (one repository can be mapped to several projects with different rules).
 
@@ -94,7 +94,7 @@ Before the first `PATCH`, `GET` returns `enabled: false`, the defaults above and
 - A second PR from the **same head branch** for the same item and repository does not get its own link (existing unique constraint on branch/PR refs), so it is not automated for that item.
 - Deleting a branch on GitHub does nothing (Plane does not subscribe to `delete`).
 - Parent/epic items move only when they are linked themselves; nothing cascades to children or parents.
-- Archived and deleted items are skipped.
+- Archived, deleted, draft and triage items, and items of an archived project, are skipped (no move, no comment); their PR links still update.
 - In the web app, the state activity row shows its own text ("set the state to X"), not the server `comment`, so "via GitHub PR #N" is not visible until the front end renders it; the "skipped" note (`field="github"`) has no renderer yet either.
 
 ## Deploy notes
