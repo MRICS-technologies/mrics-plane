@@ -160,16 +160,16 @@ export const StateAutomation = observer(function StateAutomation(props: Props) {
         else if (inline.target_branch.startsWith("Ensure this field has no more than"))
           inline.target_branch = t(`${I18N}.errors.branch_too_long`);
       }
-      if (Object.keys(inline).length > 0) {
-        setFieldErrors((current) => ({ ...current, ...inline }));
-      } else {
-        // Unknown keys, a 403 or a network failure: nothing to show next to a field.
-        setToast({
-          type: "error",
-          title: t(`${I18N}.errors.save_failed`),
-          message: errors ? Object.values(errors).join(" ") : undefined,
-        });
-      }
+      if (Object.keys(inline).length > 0) setFieldErrors((current) => ({ ...current, ...inline }));
+      // Messages for keys with no field of their own (e.g. unknown keys) can only go in the toast.
+      const otherMessages = Object.entries(errors ?? {})
+        .filter(([field]) => !(field in inline))
+        .map(([, message]) => message);
+      setToast({
+        type: "error",
+        title: t(`${I18N}.errors.save_failed`),
+        message: otherMessages.length > 0 ? otherMessages.join(" ") : undefined,
+      });
       return false;
     } finally {
       setPending(fields, false);
