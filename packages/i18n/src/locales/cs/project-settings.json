@@ -369,6 +369,58 @@
           "load_failed": "Výchozí repozitáře týmů se nepodařilo načíst. Zkuste to prosím znovu.",
           "save_failed": "Výchozí repozitář týmu se nepodařilo uložit. Zkuste to prosím znovu."
         }
+      },
+      "state_automation": {
+        "title": "Automatizace stavů",
+        "description_on": "Pracovní položky se posouvají dopředu, jak postupuje jejich větev nebo pull request na GitHubu. Zpět se vracejí jen tehdy, když recenzent požádá o změny nebo když se pull request zavře bez sloučení. Dokončené a zrušené položky zůstávají beze změny.",
+        "description_off": "Vypnuto. Pull requesty se dál propojují s pracovními položkami, ale stavy se nemění.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Větev propojena",
+            "description": "Z pracovní položky se vytvoří nebo propojí větev."
+          },
+          "ready_for_review": {
+            "name": "PR připraven ke kontrole",
+            "description": "Otevře se pull request nebo se koncept označí jako připravený."
+          },
+          "changes_requested": {
+            "name": "Vyžádány změny",
+            "description": "Recenzent požádá o změny. Recenze se zkopíruje do pracovní položky jako komentář."
+          },
+          "approved": {
+            "name": "PR schválen",
+            "description": "Recenzent schválí pull request."
+          },
+          "merged": {
+            "name": "PR sloučen",
+            "description": "Pull request se sloučí do cílové větve."
+          }
+        },
+        "do_nothing": "Nic nedělat",
+        "picker_label": "Stav – {trigger}",
+        "merge_rule": {
+          "label": "Po sloučení PR přesunout",
+          "all_linked": "Všechny propojené pracovní položky",
+          "closes_only": "Jen položky uvedené s Closes",
+          "closes_only_description": "Položky uvedené v názvu nebo popisu PR s Closes, Fixes nebo Resolves."
+        },
+        "target_branch": {
+          "label": "Cílová větev",
+          "placeholder": "Výchozí větev repozitáře",
+          "hint": "Ponechte prázdné, chcete-li použít výchozí větev každého repozitáře. Sloučení do jiných větví jen přidá komentář."
+        },
+        "toasts": {
+          "saved": "Automatizace uložena.",
+          "enabled": "Automatizace stavů zapnuta.",
+          "disabled": "Automatizace stavů vypnuta."
+        },
+        "errors": {
+          "branch_whitespace": "Názvy větví nesmí obsahovat mezery.",
+          "branch_dots": "Názvy větví nesmí obsahovat „..“.",
+          "branch_too_long": "Použijte nejvýše 255 znaků.",
+          "load_failed": "Nastavení automatizace se nepodařilo načíst.",
+          "save_failed": "Uložení se nezdařilo. Zkuste to znovu."
+        }
       }
     },
     "empty_state": {

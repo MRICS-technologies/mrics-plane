@@ -29,6 +29,8 @@ INSTALLATION_TOKEN_CACHE_TTL = 3000
 # `GET /installation/repositories` is paginated at 100/page; this is a hard
 # safety cap on runaway pagination, not an expected real-world ceiling.
 MAX_INSTALLATION_REPOSITORY_PAGES = 100
+# A review copied into Plane keeps at most this many inline comments (one page).
+MAX_REVIEW_COMMENTS = 100
 
 
 def _app_jwt_cache_key(app_id):
@@ -180,6 +182,16 @@ class GitHubClient:
             if len(page_repositories) < 100:
                 break
         return repositories
+
+    def list_review_comments(self, owner, repo, pr_number, review_id):
+        """A pull request review's inline comments, first MAX_REVIEW_COMMENTS only."""
+        response = self._request(
+            "GET",
+            f"{self.github_base_url}/repos/{owner}/{repo}/pulls/{pr_number}/reviews/{review_id}/comments",
+            params={"per_page": MAX_REVIEW_COMMENTS},
+        )
+        response.raise_for_status()
+        return response.json()
 
     def get_branch_sha(self, owner, repo, branch):
         response = self._request("GET", f"{self.github_base_url}/repos/{owner}/{repo}/git/ref/heads/{branch}")

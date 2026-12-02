@@ -14,6 +14,7 @@ This page is for maintainers extending or reviewing the GitHub integration.
 | Set default / remove a mapping            | `PATCH {"is_default": true}` / `DELETE` on `.../github/mappings/<mapping-id>/`                   |
 | Issue Git links                           | `/api/workspaces/<workspace-slug>/projects/<project-id>/issues/<issue-id>/git-links/`            |
 | Create issue branch                       | `/api/workspaces/<workspace-slug>/projects/<project-id>/issues/<issue-id>/github/create-branch/` |
+| State automation settings (GET/PATCH)     | `/api/workspaces/<workspace-slug>/projects/<project-id>/github/state-automation/`                |
 | Workspace teams (list/create)             | `/api/workspaces/<workspace-slug>/teams/`                                                        |
 | Rename / delete a team                    | `PATCH` / `DELETE` on `/api/workspaces/<workspace-slug>/teams/<team-id>/`                        |
 | Add team members (moves from other teams) | `POST {"member_ids": [...]}` on `/api/workspaces/<workspace-slug>/teams/<team-id>/members/`      |
@@ -34,6 +35,7 @@ It opts out of DRF's automatic throttling and throttles in `post()` after the si
 - `IssueGitLink` stores branch and PR links. PR rows include the PR number and GitHub update timestamp.
 - `TeamMember` (hard-deleted rows, one live team per workspace member) and `ProjectTeamRepository` (per project and team, the `RepoProjectMapping` its branches go to; one live row per project and team) drive the branch repository preference; the rule lives in `apps/api/plane/services/github/team_repo.py`. A team repository only counts while the team is attached to the project (`ProjectTeam`, see [Project teams](../teams/project-teams.md)).
 - `GithubWebhookDelivery` stores only a delivery ID and event name for deduplication. It must never store raw payloads or secrets.
+- `GithubStateAutomation` holds one project's [state automation](./state-automation.md) rules (one live row per project); PR links carry `last_review_submitted_at` and `moved_back_by_close` for the review and reopen rules.
 
 ### Team repositories per project
 
@@ -53,6 +55,8 @@ It opts out of DRF's automatic throttling and throttles in `post()` after the si
 | Instance GitHub App routes        | `apps/api/plane/license/urls.py`                            |
 | Contract tests                    | `apps/api/plane/tests/contract/api/test_github_sync.py`     |
 | Team repository per project       | `apps/api/plane/services/github/team_repo.py`               |
+| State automation rules and apply  | `apps/api/plane/services/github/state_automation.py`        |
+| Review copy task                  | `apps/api/plane/bgtasks/github_review_task.py`              |
 | Team endpoints                    | `apps/api/plane/app/views/workspace/team.py`                |
 | Project team endpoints            | `apps/api/plane/app/views/project/team.py`                  |
 | Project membership sync           | `apps/api/plane/services/teams/project_sync.py`             |
@@ -78,6 +82,8 @@ plane/tests/contract/api/test_github_workspace_installation_models.py
 plane/tests/contract/api/test_github_s2_mapping_api.py
 plane/tests/contract/api/test_github_setup_flow.py
 plane/tests/contract/api/test_workspace_teams.py
+plane/tests/contract/api/test_github_state_automation.py
+plane/tests/unit/services/test_github_state_automation_engine.py
 ```
 
 ## Change rules
@@ -87,4 +93,4 @@ plane/tests/contract/api/test_workspace_teams.py
 - Keep webhook bodies, signatures, private keys, client secrets, and webhook secrets out of logs and test fixtures.
 - Keep PR identity workspace-scoped and retain transaction boundaries around delivery dedupe/upserts.
 - Extend contract coverage for every new event action or correlation strategy.
-- Do not combine PR-linking changes with workflow-state automation without a separate design, review, and acceptance plan.
+- State automation rules live only in `decide_transition` (pure, unit-tested per case); change them there and keep the case-numbered tests in step with [state-automation.md](./state-automation.md).

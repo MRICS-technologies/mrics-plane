@@ -1,0 +1,5 @@
+# Plane's Django routes all end in '/', so the spec keeps the real path.
+# Run `redocly lint` from this directory so this file is picked up.
+state-automation.openapi.yaml:
+  no-path-trailing-slash:
+    - "#/paths/~1api~1workspaces~1{slug}~1projects~1{project_id}~1github~1state-automation~1"

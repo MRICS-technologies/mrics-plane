@@ -369,6 +369,58 @@
           "load_failed": "Não foi possível carregar os repositórios padrão das equipes. Tente novamente.",
           "save_failed": "Não foi possível salvar o repositório padrão da equipe. Tente novamente."
         }
+      },
+      "state_automation": {
+        "title": "Automatizar estados",
+        "description_on": "Os itens de trabalho avançam conforme o branch ou a pull request deles no GitHub avança. Eles só voltam quando um revisor pede alterações ou uma pull request é fechada sem ser mesclada. Itens concluídos e cancelados ficam onde estão.",
+        "description_off": "Desativada. As pull requests continuam vinculadas aos itens de trabalho, mas os estados não mudam.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch vinculado",
+            "description": "Um branch é criado ou vinculado a partir de um item de trabalho."
+          },
+          "ready_for_review": {
+            "name": "PR pronta para revisão",
+            "description": "Uma pull request é aberta, ou um rascunho é marcado como pronto."
+          },
+          "changes_requested": {
+            "name": "Alterações solicitadas",
+            "description": "Um revisor pede alterações. A revisão é copiada para o item de trabalho como comentário."
+          },
+          "approved": {
+            "name": "PR aprovada",
+            "description": "Um revisor aprova a pull request."
+          },
+          "merged": {
+            "name": "PR mesclada",
+            "description": "A pull request é mesclada no branch de destino."
+          }
+        },
+        "do_nothing": "Não fazer nada",
+        "picker_label": "Estado para {trigger}",
+        "merge_rule": {
+          "label": "Quando uma PR for mesclada, mover",
+          "all_linked": "Todos os itens de trabalho vinculados",
+          "closes_only": "Somente itens citados com Closes",
+          "closes_only_description": "Itens citados no título ou na descrição da PR com Closes, Fixes ou Resolves."
+        },
+        "target_branch": {
+          "label": "Branch de destino",
+          "placeholder": "Branch padrão do repositório",
+          "hint": "Deixe vazio para usar o branch padrão de cada repositório. Mesclagens em outros branches só adicionam um comentário."
+        },
+        "toasts": {
+          "saved": "Automação salva.",
+          "enabled": "Automação de estados ativada.",
+          "disabled": "Automação de estados desativada."
+        },
+        "errors": {
+          "branch_whitespace": "Nomes de branch não podem conter espaços.",
+          "branch_dots": "Nomes de branch não podem conter \"..\".",
+          "branch_too_long": "Use até 255 caracteres.",
+          "load_failed": "Não foi possível carregar as configurações de automação.",
+          "save_failed": "Não foi possível salvar. Tente novamente."
+        }
       }
     },
     "empty_state": {

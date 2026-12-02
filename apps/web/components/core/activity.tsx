@@ -18,6 +18,7 @@ import {
   DuplicateOfOutline,
   EpicOutline,
   EstimateOutline,
+  Github,
   GridOutline,
   IntakeOutline,
   LabelsOutline,
@@ -35,6 +36,8 @@ import { renderFormattedDate, generateWorkItemLink, capitalizeFirstLetter } from
 // helpers
 import { useLabel } from "@/hooks/store/use-label";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+// components
+import { ActivityViaGithubPr } from "@/components/github/activity-via-pr";
 // types
 
 export function IssueLink({ activity }: { activity: IIssueActivity }) {
@@ -656,6 +659,7 @@ const activityDetails: {
     message: (activity, showIssue) => (
       <>
         set the state to <span className="font-medium break-all text-primary">{activity.new_value}</span>
+        <ActivityViaGithubPr activity={activity} />
         {showIssue && (
           <>
             {" "}
@@ -665,6 +669,21 @@ const activityDetails: {
       </>
     ),
     icon: <GridOutline width={12} height={12} className="text-secondary" aria-hidden="true" />,
+  },
+  github: {
+    // The server's own English sentence, e.g. `GitHub automation skipped: the target state was deleted`.
+    message: (activity, showIssue) => (
+      <>
+        {activity.comment}
+        {showIssue && (
+          <>
+            {" "}
+            (<IssueLink activity={activity} />)
+          </>
+        )}
+      </>
+    ),
+    icon: <Github width={12} height={12} className="text-secondary" aria-hidden="true" />,
   },
   start_date: {
     message: (activity, showIssue) => {

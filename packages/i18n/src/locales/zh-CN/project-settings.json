@@ -369,6 +369,58 @@
           "load_failed": "无法加载团队默认仓库，请重试。",
           "save_failed": "无法保存团队默认仓库，请重试。"
         }
+      },
+      "state_automation": {
+        "title": "状态自动化",
+        "description_on": "工作项会随其 GitHub 分支或拉取请求的进展向前移动。只有在审查者请求更改，或拉取请求未合并就被关闭时，工作项才会移回。已完成和已取消的工作项保持不变。",
+        "description_off": "已关闭。拉取请求仍会关联到工作项，但状态不会改变。",
+        "triggers": {
+          "branch_linked": {
+            "name": "已关联分支",
+            "description": "从工作项创建或关联了分支。"
+          },
+          "ready_for_review": {
+            "name": "PR 可供审查",
+            "description": "打开了拉取请求，或草稿被标记为就绪。"
+          },
+          "changes_requested": {
+            "name": "请求更改",
+            "description": "审查者请求更改。审查内容会作为评论复制到工作项。"
+          },
+          "approved": {
+            "name": "PR 已批准",
+            "description": "审查者批准了拉取请求。"
+          },
+          "merged": {
+            "name": "PR 已合并",
+            "description": "拉取请求已合并到目标分支。"
+          }
+        },
+        "do_nothing": "不执行操作",
+        "picker_label": "{trigger}时的状态",
+        "merge_rule": {
+          "label": "PR 合并时，移动",
+          "all_linked": "所有关联的工作项",
+          "closes_only": "仅限用 Closes 指明的工作项",
+          "closes_only_description": "在 PR 标题或描述中用 Closes、Fixes 或 Resolves 指明的工作项。"
+        },
+        "target_branch": {
+          "label": "目标分支",
+          "placeholder": "仓库的默认分支",
+          "hint": "留空则使用每个仓库的默认分支。合并到其他分支只会添加评论。"
+        },
+        "toasts": {
+          "saved": "自动化已保存。",
+          "enabled": "状态自动化已开启。",
+          "disabled": "状态自动化已关闭。"
+        },
+        "errors": {
+          "branch_whitespace": "分支名称不能包含空格。",
+          "branch_dots": "分支名称不能包含“..”。",
+          "branch_too_long": "请使用不超过 255 个字符。",
+          "load_failed": "无法加载自动化设置。",
+          "save_failed": "无法保存，请重试。"
+        }
       }
     },
     "empty_state": {

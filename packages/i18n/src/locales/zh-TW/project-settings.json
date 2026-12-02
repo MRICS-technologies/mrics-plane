@@ -369,6 +369,58 @@
           "load_failed": "無法載入團隊預設儲存庫，請再試一次。",
           "save_failed": "無法儲存團隊預設儲存庫，請再試一次。"
         }
+      },
+      "state_automation": {
+        "title": "狀態自動化",
+        "description_on": "工作事項會隨其 GitHub 分支或提取要求的進展向前移動。只有在審查者要求變更，或提取要求未合併就被關閉時，工作事項才會移回。已完成和已取消的工作事項保持不變。",
+        "description_off": "已關閉。提取要求仍會連結到工作事項，但狀態不會改變。",
+        "triggers": {
+          "branch_linked": {
+            "name": "已連結分支",
+            "description": "從工作事項建立或連結了分支。"
+          },
+          "ready_for_review": {
+            "name": "PR 可供審查",
+            "description": "開啟了提取要求，或草稿被標示為就緒。"
+          },
+          "changes_requested": {
+            "name": "要求變更",
+            "description": "審查者要求變更。審查內容會以留言形式複製到工作事項。"
+          },
+          "approved": {
+            "name": "PR 已核准",
+            "description": "審查者核准了提取要求。"
+          },
+          "merged": {
+            "name": "PR 已合併",
+            "description": "提取要求已合併到目標分支。"
+          }
+        },
+        "do_nothing": "不執行動作",
+        "picker_label": "{trigger}時的狀態",
+        "merge_rule": {
+          "label": "PR 合併時，移動",
+          "all_linked": "所有已連結的工作事項",
+          "closes_only": "僅限以 Closes 指明的工作事項",
+          "closes_only_description": "在 PR 標題或描述中以 Closes、Fixes 或 Resolves 指明的工作事項。"
+        },
+        "target_branch": {
+          "label": "目標分支",
+          "placeholder": "儲存庫的預設分支",
+          "hint": "留空則使用每個儲存庫的預設分支。合併到其他分支只會新增留言。"
+        },
+        "toasts": {
+          "saved": "自動化已儲存。",
+          "enabled": "狀態自動化已開啟。",
+          "disabled": "狀態自動化已關閉。"
+        },
+        "errors": {
+          "branch_whitespace": "分支名稱不能包含空格。",
+          "branch_dots": "分支名稱不能包含「..」。",
+          "branch_too_long": "請使用不超過 255 個字元。",
+          "load_failed": "無法載入自動化設定。",
+          "save_failed": "無法儲存，請再試一次。"
+        }
       }
     },
     "empty_state": {

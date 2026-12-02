@@ -25,6 +25,7 @@ import { GithubSyncService } from "@/services/github-sync.service";
 // local imports
 import { CreateMappingModal } from "./create-mapping-modal";
 import { MappingListItem } from "./mapping-list-item";
+import { StateAutomation } from "./state-automation";
 import { TeamDefaults } from "./team-defaults";
 
 const githubSyncService = new GithubSyncService();
@@ -155,6 +156,8 @@ export function MappingPanel(props: Props) {
             mappings={mappings ?? []}
             onChange={() => mutateMappings()}
           />
+          {/* Automation acts on linked pull requests, so it only shows once a repository is attached. */}
+          <StateAutomation workspaceSlug={workspaceSlug} projectId={projectId} />
         </div>
       ) : (
         <EmptyStateCompact

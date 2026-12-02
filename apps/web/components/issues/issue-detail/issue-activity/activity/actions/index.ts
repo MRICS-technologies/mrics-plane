@@ -23,6 +23,7 @@ export * from "./attachment";
 export * from "./archived-at";
 export * from "./inbox";
 export * from "./routing-rule";
+export * from "./github";
 export * from "./label-activity-chip";
 
 // helpers
