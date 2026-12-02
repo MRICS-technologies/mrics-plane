@@ -30,6 +30,8 @@ export const IssueGithubActivity = observer(function IssueGithubActivity(props: 
       icon={<Github className="h-3.5 w-3.5 flex-shrink-0 text-secondary" aria-hidden="true" />}
       activityId={activityId}
       ends={ends}
+      // The server attributes the note to whoever triggered the event, but the automation skipped the move, not them.
+      hideActor
     >
       {/* The server's own English sentence, e.g. `GitHub automation skipped: the target state was deleted`. */}
       {activity.comment}
