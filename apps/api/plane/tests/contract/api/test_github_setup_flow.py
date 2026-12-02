@@ -154,8 +154,10 @@ class TestGitHubAppManifestEndpoint:
         }
         # GitHub manifest rules: installation lifecycle events must NOT be
         # declared in default_events (auto-delivered; manifest rejected otherwise).
+        # pull_request_review drives the review rules of state automation (case 32).
         assert set(manifest["default_events"]) == {
             "pull_request",
+            "pull_request_review",
             "push",
         }
 

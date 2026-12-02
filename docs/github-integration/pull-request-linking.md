@@ -1,6 +1,6 @@
 # Pull request linking
 
-The webhook feature keeps Plane issue Git links synchronized with the pull request that relates to them. It creates or updates PR links; it does **not** change Plane workflow state yet.
+The webhook feature keeps Plane issue Git links synchronized with the pull request that relates to them. It creates or updates PR links. Moving the linked work items' state is a separate, opt-in project setting: see [State automation](./state-automation.md).
 
 ## Event flow
 
@@ -19,6 +19,8 @@ GitHub pull_request delivery
 | ----------------------------- | ---------------- |
 | `opened`                      | `open`           |
 | `reopened`                    | `open`           |
+| `ready_for_review`            | `open`           |
+| `converted_to_draft`          | `open`           |
 | `synchronize`                 | `open`           |
 | `closed` with `merged: false` | `closed`         |
 | `closed` with `merged: true`  | `merged`         |
@@ -52,11 +54,10 @@ If the fallback issue-key search is ambiguous or no mapped issue is found, Plane
 - Soft-deleted historical links can be restored safely.
 - A PR that belongs to a disabled installation, disabled repository, or unmapped project is not linked.
 
+## State automation
+
+When the project has [state automation](./state-automation.md) on, every PR link a delivery actually updates (a stale or duplicate event updates none) also runs the state rules for its item, in the same transaction. An event with the same `updated_at` as the link (one GitHub action often sends several, e.g. `labeled` and `ready_for_review`) leaves the link as it is but still runs the rules. `pull_request_review` deliveries are handled the same way for every item linked to the PR. Multi-PR completion and closing the automatic time session at merge time are part of it.
+
 ## Not included yet
 
-The following remain future work:
-
-- Moving a Plane issue to Review, In Progress, or Done from PR activity.
-- Multi-PR completion policies.
-- Automatic timer changes on PR merge.
-- Commit-message fallback matching.
+- Commit-message fallback matching (including `Closes …` in commit messages).

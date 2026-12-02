@@ -105,6 +105,11 @@ class IssueGitLink(ProjectBaseModel):
     # every pre-existing branch-kind row keeps working with these left null.
     pr_number = models.IntegerField(null=True, blank=True)
     github_updated_at = models.DateTimeField(null=True, blank=True)
+    # State automation, kind="pr" rows only: the newest state-changing review
+    # seen for this item (an older one never moves it), and whether closing
+    # the PR unmerged moved the item back (so a reopen may restore it).
+    last_review_submitted_at = models.DateTimeField(null=True, blank=True)
+    moved_back_by_close = models.BooleanField(default=False)
 
     def __str__(self):
         """Return the issue git link"""
@@ -132,6 +137,42 @@ class IssueGitLink(ProjectBaseModel):
         verbose_name = "Issue Git Link"
         verbose_name_plural = "Issue Git Links"
         db_table = "issue_git_links"
+        ordering = ("-created_at",)
+
+
+class GithubStateAutomation(ProjectBaseModel):
+    """Per-project rules moving work items when their linked branch or PR
+    moves on GitHub. A null target state means "do nothing" for that trigger."""
+
+    MERGE_RULE_CHOICES = (
+        ("all_linked", "All linked items"),
+        ("closes_only", "Only items named with Closes"),
+    )
+
+    enabled = models.BooleanField(default=False)
+    branch_linked_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    ready_for_review_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    changes_requested_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    approved_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    merged_state = models.ForeignKey("db.State", on_delete=models.SET_NULL, null=True, related_name="+")
+    merge_rule = models.CharField(max_length=20, choices=MERGE_RULE_CHOICES, default="all_linked")
+    # Blank: the repository's default branch, read from each webhook payload.
+    target_branch = models.CharField(max_length=255, blank=True, default="")
+
+    def __str__(self):
+        return f"{self.project_id} enabled={self.enabled}"
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project"],
+                condition=Q(deleted_at__isnull=True),
+                name="github_state_automation_unique_project_when_deleted_at_null",
+            )
+        ]
+        verbose_name = "GitHub State Automation"
+        verbose_name_plural = "GitHub State Automations"
+        db_table = "github_state_automations"
         ordering = ("-created_at",)
 
 

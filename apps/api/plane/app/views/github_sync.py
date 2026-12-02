@@ -28,6 +28,7 @@ from plane.app.permissions import ROLE, allow_permission
 from plane.app.serializers.github_sync import (
     GithubAppInstallationSerializer,
     GithubEnabledRepositorySerializer,
+    GithubStateAutomationSerializer,
     IssueGitLinkSerializer,
     ProjectTeamRepositoryWriteSerializer,
     RepoProjectMappingSerializer,
@@ -35,6 +36,7 @@ from plane.app.serializers.github_sync import (
 from plane.authentication.utils.host import base_host
 from plane.db.models import Issue, Project, ProjectTeam, Team, Workspace
 from plane.db.models.integration.github_sync import (
+    GithubStateAutomation,
     GithubWebhookDelivery,
     IssueGitLink,
     ProjectTeamRepository,
@@ -44,6 +46,13 @@ from plane.db.models.integration.github_app import GithubAppInstallation, Github
 from plane.services.github.client import GitHubClient
 from plane.services.github.credentials import get_github_app_credentials
 from plane.services.github.installations import soft_delete_installations
+from plane.services.github.state_automation import (
+    TARGET_FIELDS,
+    automate_branch_link,
+    automate_pull_request,
+    automate_review,
+    default_targets,
+)
 from plane.services.github.team_repo import mapping_team_hints, pick_branch_mapping
 from plane.services.github.setup_state import (
     consume as consume_setup_state,
@@ -65,13 +74,13 @@ MAX_BULK_REPOSITORIES = 200
 
 # pull_request.action values this slice understands; anything else (edited,
 # labeled, assigned, ...) is acknowledged with no state change.
-_OPEN_ACTIONS = {"opened", "reopened"}
+_OPEN_ACTIONS = {"opened", "reopened", "ready_for_review", "converted_to_draft"}
 _CLOSE_ACTIONS = {"closed"}
 _SYNC_ACTIONS = {"synchronize"}
 
 # X-GitHub-Event values this view parses the body for; any other event is
 # still recorded as a delivery (for dedup) but never JSON-decoded.
-_HANDLED_EVENTS = {"pull_request", "installation", "installation_repositories"}
+_HANDLED_EVENTS = {"pull_request", "pull_request_review", "installation", "installation_repositories"}
 # GitHub's actual `installation.action` values are "suspend"/"unsuspend";
 # the "suspended"/"unsuspended" spellings are accepted defensively.
 _SUSPEND_ACTIONS = {"suspend", "suspended"}
@@ -290,6 +299,52 @@ class ProjectTeamRepositoryViewSet(BaseViewSet):
         return Response(self._row(self._teams(slug, project_id).get(pk=team.pk)), status=status.HTTP_200_OK)
 
 
+class GithubStateAutomationEndpoint(BaseAPIView):
+    """A project's GitHub state automation. GET answers the D3 defaults with
+    enabled=false (and null id) until the first PATCH creates the row."""
+
+    @staticmethod
+    def _locked_row(project_id):
+        return GithubStateAutomation.objects.select_for_update().filter(project_id=project_id).first()
+
+    @staticmethod
+    def _data(row, project_id):
+        if row is None:
+            values = {"enabled": False, **default_targets(project_id), "merge_rule": "all_linked", "target_branch": ""}
+            return {"id": None, **values, "updated_at": None}
+        return {
+            "id": row.id,
+            "enabled": row.enabled,
+            **{f"{field}_state_id": getattr(row, f"{field}_state_id") for field in TARGET_FIELDS},
+            "merge_rule": row.merge_rule,
+            "target_branch": row.target_branch,
+            "updated_at": row.updated_at,
+        }
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
+    def get(self, request, slug, project_id):
+        row = GithubStateAutomation.objects.filter(workspace__slug=slug, project_id=project_id).first()
+        return Response(self._data(row, project_id), status=status.HTTP_200_OK)
+
+    @allow_permission([ROLE.ADMIN])
+    def patch(self, request, slug, project_id):
+        serializer = GithubStateAutomationSerializer(data=request.data, context={"project_id": project_id})
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            row = self._locked_row(project_id)
+            if row is None:
+                try:
+                    with transaction.atomic():
+                        row = GithubStateAutomation.objects.create(project_id=project_id, **default_targets(project_id))
+                except IntegrityError:
+                    # A concurrent first PATCH created the live row.
+                    row = self._locked_row(project_id)
+            for field, value in serializer.validated_data.items():
+                setattr(row, field, value)
+            row.save()
+        return Response(self._data(row, project_id), status=status.HTTP_200_OK)
+
+
 # ---------------------------------------------------------------------------
 # S1: IssueGitLinkViewSet (unchanged)
 # ---------------------------------------------------------------------------
@@ -321,6 +376,9 @@ class IssueGitLinkViewSet(BaseViewSet):
 class IssueCreateBranchEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id, issue_id):
+        # The permission check is on the URL's project: the item must be in it.
+        if not Issue.issue_objects.filter(pk=issue_id, project_id=project_id, workspace__slug=slug).exists():
+            return Response(status=status.HTTP_404_NOT_FOUND)
         branch_name = request.data.get("branch_name")
         if not branch_name:
             return Response({"error": "branch_name is required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -363,6 +421,7 @@ class IssueCreateBranchEndpoint(BaseAPIView):
                 # link it to the issue instead of dead-ending on a conflict.
                 url = f"{client.html_base_url}/{owner}/{name}/tree/{branch_name}"
                 git_link = self._link_branch(mapping, issue_id, branch_name, url)
+                automate_branch_link(issue_id, request.user.id)
                 serializer = IssueGitLinkSerializer(git_link)
                 return Response(
                     {
@@ -379,6 +438,7 @@ class IssueCreateBranchEndpoint(BaseAPIView):
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         git_link = self._link_branch(mapping, issue_id, result["branch_name"], result["url"])
+        automate_branch_link(issue_id, request.user.id)
         serializer = IssueGitLinkSerializer(git_link)
         return Response(
             {
@@ -521,6 +581,8 @@ class GitHubWebhookView(BaseAPIView):
                 if payload is not None:
                     if event == "pull_request":
                         self._process_pull_request(payload or {})
+                    elif event == "pull_request_review":
+                        self._process_pull_request_review(payload or {})
                     elif event == "installation":
                         self._process_installation(payload or {})
                     elif event == "installation_repositories":
@@ -585,31 +647,41 @@ class GitHubWebhookView(BaseAPIView):
             is_enabled=False, updated_at=timezone.now()
         )
 
-    def _process_pull_request(self, payload):
+    @staticmethod
+    def _repo_mappings(payload):
+        """(installation, project mappings) for a signed PR-scoped payload,
+        or (None, []) unless the installation is active, the repository
+        enabled and mapped to at least one project of its workspace."""
         installation_id = (payload.get("installation") or {}).get("id")
         repo_payload = payload.get("repository") or {}
         repo_github_id = repo_payload.get("id")
         repo_full_name = repo_payload.get("full_name")
-        pr_payload = payload.get("pull_request") or {}
-        pr_number = pr_payload.get("number")
+        pr_number = (payload.get("pull_request") or {}).get("number")
         if not (installation_id and repo_github_id and repo_full_name and pr_number):
-            return
+            return None, []
 
         installation = GithubAppInstallation.objects.filter(installation_id=installation_id, is_active=True).first()
         if not installation:
-            return
+            return None, []
         enabled_repo = GithubEnabledRepository.objects.filter(
             installation=installation, github_repository_id=repo_github_id, is_enabled=True
         ).first()
         if not enabled_repo:
-            return
+            return None, []
         mappings = list(
             RepoProjectMapping.objects.filter(repository=enabled_repo, workspace=installation.workspace)
             .select_related("project")
             .order_by("project_id")
         )
+        return (installation, mappings) if mappings else (None, [])
+
+    def _process_pull_request(self, payload):
+        installation, mappings = self._repo_mappings(payload)
         if not mappings:
             return
+        repo_full_name = payload["repository"]["full_name"]
+        pr_payload = payload["pull_request"]
+        pr_number = pr_payload["number"]
 
         # GitHub sends an object here. Treat a malformed signed payload as an
         # uncorrelatable event rather than allowing it to raise a 500.
@@ -624,24 +696,32 @@ class GitHubWebhookView(BaseAPIView):
         # A shared branch can back more than one live PR link (one per linked
         # issue) -- update every one of them, never just the first.
         mapped_project_ids = {mapping.project_id for mapping in mappings}
+        # Issue-id order: the same lock order as the review handler.
         existing_links = [
             link
             for link in IssueGitLink.objects.filter(
                 workspace=installation.workspace, kind="pr", github_repo=repo_full_name, pr_number=pr_number
-            ).select_related("project", "issue")
+            )
+            .select_related("project", "issue")
+            .order_by("issue_id")
             if link.project_id in mapped_project_ids
         ]
+        # Only items whose link this delivery updated (or found at the same
+        # timestamp) are automated: a stale event changes nothing (case 2).
+        accepted = []
         for link in existing_links:
-            self._upsert_pr_link(
-                project=link.project,
-                issue=link.issue,
-                repo_full_name=repo_full_name,
-                pr_number=pr_number,
-                ref=head_ref,
-                url=pr_payload.get("html_url", ""),
-                state=state,
-                updated_at=updated_at,
-                detected_via=link.detected_via,
+            accepted.append(
+                self._upsert_pr_link(
+                    project=link.project,
+                    issue=link.issue,
+                    repo_full_name=repo_full_name,
+                    pr_number=pr_number,
+                    ref=head_ref,
+                    url=pr_payload.get("html_url", ""),
+                    state=state,
+                    updated_at=updated_at,
+                    detected_via=link.detected_via,
+                )
             )
 
         # Newly-matching issues (eg. the branch was shared with another issue
@@ -652,17 +732,50 @@ class GitHubWebhookView(BaseAPIView):
         for project, issue, detected_via in resolved:
             if issue.id in already_linked_issue_ids:
                 continue
-            self._upsert_pr_link(
-                project=project,
-                issue=issue,
-                repo_full_name=repo_full_name,
-                pr_number=pr_number,
-                ref=head_ref,
-                url=pr_payload.get("html_url", ""),
-                state=state,
-                updated_at=updated_at,
-                detected_via=detected_via,
+            accepted.append(
+                self._upsert_pr_link(
+                    project=project,
+                    issue=issue,
+                    repo_full_name=repo_full_name,
+                    pr_number=pr_number,
+                    ref=head_ref,
+                    url=pr_payload.get("html_url", ""),
+                    state=state,
+                    updated_at=updated_at,
+                    detected_via=detected_via,
+                )
             )
+        # A title-matched PR whose branch is now linked to the item is a
+        # branch match from here on (D4: its merge needs no Closes keyword).
+        branch_issue_ids = {issue.id for _, issue, detected_via in resolved if detected_via == "branch"}
+        accepted = [link for link in accepted if link]
+        for link in accepted:
+            if link.detected_via == "title" and link.issue_id in branch_issue_ids:
+                link.detected_via = "branch"
+                link.save(update_fields=["detected_via", "updated_at"])
+        automate_pull_request(payload, accepted)
+
+    def _process_pull_request_review(self, payload):
+        # Only a submitted review decides anything; edited/dismissed don't (case 25).
+        if payload.get("action") != "submitted":
+            return
+        installation, mappings = self._repo_mappings(payload)
+        if not mappings:
+            return
+        mapped_project_ids = {mapping.project_id for mapping in mappings}
+        links = (
+            IssueGitLink.objects.select_for_update(of=("self",))
+            .filter(
+                workspace=installation.workspace,
+                kind="pr",
+                github_repo=payload["repository"]["full_name"],
+                pr_number=payload["pull_request"]["number"],
+                project_id__in=mapped_project_ids,
+            )
+            .select_related("project")
+            .order_by("issue_id")
+        )
+        automate_review(payload, list(links))
 
     @staticmethod
     def _resolve_issues(mappings, repo_full_name, head_ref, title):
@@ -717,6 +830,7 @@ class GitHubWebhookView(BaseAPIView):
 
     @staticmethod
     def _upsert_pr_link(project, issue, repo_full_name, pr_number, ref, url, state, updated_at, detected_via):
+        """The PR link this event created or updated, or None if it was stale."""
         # `issue` is part of the identity now (Phase 2): a shared branch's PR
         # fans out to several issues, each holding its own live link for the
         # same repo/pr_number, so lookups must be scoped per issue too.
@@ -729,18 +843,7 @@ class GitHubWebhookView(BaseAPIView):
         }
         existing = IssueGitLink.objects.select_for_update().filter(**filters).first()
         if existing:
-            # Do not let an equal, absent, or older timestamp regress a known
-            # state. GitHub timestamps are authoritative only when newer.
-            if existing.github_updated_at and (not updated_at or updated_at <= existing.github_updated_at):
-                return
-            existing.ref = ref or existing.ref
-            existing.url = url or existing.url
-            if state:
-                existing.state = state
-            if updated_at:
-                existing.github_updated_at = updated_at
-            existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
-            return
+            return GitHubWebhookView._update_pr_link(existing, ref, url, state, updated_at)
 
         # Restore a soft-deleted matching PR instead of creating a duplicate
         # that the historic unique_together constraint would reject.
@@ -767,11 +870,11 @@ class GitHubWebhookView(BaseAPIView):
                     "updated_at",
                 ]
             )
-            return
+            return deleted
 
         try:
             with transaction.atomic():
-                IssueGitLink.objects.create(
+                return IssueGitLink.objects.create(
                     workspace=project.workspace,
                     project=project,
                     issue=issue,
@@ -785,19 +888,32 @@ class GitHubWebhookView(BaseAPIView):
                     detected_via=detected_via,
                 )
         except IntegrityError:
-            # A concurrent delivery created it first. Lock and apply this event
-            # only if its timestamp is newer, instead of losing that update.
+            # A concurrent delivery created it first: lock it and apply this
+            # event like any existing link, instead of losing that update.
             existing = IssueGitLink.objects.select_for_update().filter(**filters).first()
-            if existing and (
-                not existing.github_updated_at or (updated_at and updated_at > existing.github_updated_at)
-            ):
-                existing.ref = ref or existing.ref
-                existing.url = url or existing.url
-                if state:
-                    existing.state = state
-                if updated_at:
-                    existing.github_updated_at = updated_at
-                existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
+            return GitHubWebhookView._update_pr_link(existing, ref, url, state, updated_at) if existing else None
+
+    @staticmethod
+    def _update_pr_link(existing, ref, url, state, updated_at):
+        """The locked `existing` link after this event, or None if the event
+        is older than what the link already knows."""
+        # An absent or older timestamp never regresses a known state.
+        if existing.github_updated_at and (not updated_at or updated_at < existing.github_updated_at):
+            return None
+        # One GitHub action can send several events with the same timestamp
+        # (eg. labeled + ready_for_review), in any order: the first one wrote
+        # the link, the others still run the state rules. Redeliveries never
+        # get here (deduplicated by delivery id).
+        if updated_at and updated_at == existing.github_updated_at:
+            return existing
+        existing.ref = ref or existing.ref
+        existing.url = url or existing.url
+        if state:
+            existing.state = state
+        if updated_at:
+            existing.github_updated_at = updated_at
+        existing.save(update_fields=["ref", "url", "state", "github_updated_at", "updated_at"])
+        return existing
 
 
 # ---------------------------------------------------------------------------
