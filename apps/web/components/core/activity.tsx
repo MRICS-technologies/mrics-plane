@@ -35,6 +35,8 @@ import { renderFormattedDate, generateWorkItemLink, capitalizeFirstLetter } from
 // helpers
 import { useLabel } from "@/hooks/store/use-label";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+// components
+import { ActivityViaGithubPr } from "@/components/github/activity-via-pr";
 // types
 
 export function IssueLink({ activity }: { activity: IIssueActivity }) {
@@ -656,6 +658,7 @@ const activityDetails: {
     message: (activity, showIssue) => (
       <>
         set the state to <span className="font-medium break-all text-primary">{activity.new_value}</span>
+        <ActivityViaGithubPr activity={activity} />
         {showIssue && (
           <>
             {" "}
