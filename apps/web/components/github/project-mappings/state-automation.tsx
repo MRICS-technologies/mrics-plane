@@ -134,12 +134,17 @@ export const StateAutomation = observer(function StateAutomation(props: Props) {
     void mutate((current) => current && { ...current, ...patch }, { revalidate: false });
     try {
       const saved = await githubSyncService.updateStateAutomation(workspaceSlug, projectId, patch);
-      // Another key may still be saving: keep its optimistic value until its own response lands.
+      // Take only this request's keys: overlapping saves can answer out of order, and a late row would
+      // put back a value a newer save already changed.
       await mutate(
-        (current) => {
-          const otherPending = [...pendingFieldsRef.current].filter((field) => !fields.includes(field));
-          return { ...saved, ...Object.fromEntries(otherPending.map((field) => [field, current?.[field]])) };
-        },
+        (current) =>
+          current &&
+          ({
+            ...current,
+            ...Object.fromEntries(fields.map((field) => [field, saved[field]])),
+            id: saved.id,
+            updated_at: saved.updated_at,
+          } as TGithubStateAutomation),
         { revalidate: false }
       );
       setToast({ type: "success", title: successToast });
