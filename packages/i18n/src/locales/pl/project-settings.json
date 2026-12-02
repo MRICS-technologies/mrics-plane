@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatyzacja stanów",
-        "description_on": "Elementy pracy zmieniają stan, gdy zmienia się ich gałąź lub pull request w GitHub. Stan ustawiony ręcznie nigdy nie jest cofany, a elementy ukończone lub anulowane pozostają bez zmian.",
+        "description_on": "Elementy pracy przesuwają się do przodu wraz ze swoją gałęzią lub pull requestem w GitHub. Cofają się tylko wtedy, gdy recenzent poprosi o zmiany lub pull request zostanie zamknięty bez scalenia. Elementy ukończone i anulowane pozostają bez zmian.",
         "description_off": "Wyłączona. Pull requesty nadal są łączone z elementami pracy, ale stany się nie zmieniają.",
         "triggers": {
           "branch_linked": {

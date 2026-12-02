@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatiser les états",
-        "description_on": "Les éléments de travail changent d'état quand leur branche ou leur pull request GitHub avance. Un état défini à la main n'est jamais annulé, et les éléments terminés ou annulés ne bougent pas.",
+        "description_on": "Les éléments de travail avancent au fil de leur branche ou de leur pull request GitHub. Ils ne reculent que lorsqu’un relecteur demande des modifications ou qu’une pull request est fermée sans être fusionnée. Les éléments terminés et annulés ne bougent pas.",
         "description_off": "Désactivé. Les pull requests restent liées aux éléments de travail, mais les états ne changent pas.",
         "triggers": {
           "branch_linked": {

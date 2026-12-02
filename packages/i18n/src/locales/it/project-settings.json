@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automazione degli stati",
-        "description_on": "Gli elementi di lavoro cambiano stato quando il loro branch o la loro pull request su GitHub avanza. Uno stato impostato a mano non viene mai annullato, e gli elementi completati o annullati restano dove sono.",
+        "description_on": "Gli elementi di lavoro avanzano insieme al loro branch o alla loro pull request su GitHub. Tornano indietro solo quando un revisore chiede modifiche o una pull request viene chiusa senza essere unita. Gli elementi completati e annullati restano dove sono.",
         "description_off": "Disattivata. Le pull request restano collegate agli elementi di lavoro, ma gli stati non cambiano.",
         "triggers": {
           "branch_linked": {

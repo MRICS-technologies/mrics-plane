@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatizar estados",
-        "description_on": "Los elementos de trabajo cambian de estado cuando avanza su rama o pull request de GitHub. Un estado que alguien puso a mano nunca se revierte, y los elementos completados o cancelados no se mueven.",
+        "description_on": "Los elementos de trabajo avanzan junto con su rama o pull request de GitHub. Solo retroceden cuando un revisor pide cambios o una pull request se cierra sin fusionarse. Los elementos completados y cancelados no se mueven.",
         "description_off": "Desactivado. Las pull requests se siguen vinculando a los elementos de trabajo, pero los estados no cambian.",
         "triggers": {
           "branch_linked": {

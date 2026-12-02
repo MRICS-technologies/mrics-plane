@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Otomatiskan status",
-        "description_on": "Item kerja berpindah status saat branch atau pull request GitHub-nya bergerak. Status yang diatur seseorang secara manual tidak pernah dikembalikan, dan item yang selesai atau dibatalkan tetap di tempatnya.",
+        "description_on": "Item kerja bergerak maju seiring perkembangan branch atau pull request GitHub-nya. Item hanya mundur saat peninjau meminta perubahan atau pull request ditutup tanpa di-merge. Item yang selesai dan dibatalkan tetap di tempatnya.",
         "description_off": "Nonaktif. Pull request tetap tertaut ke item kerja, tetapi status tidak berubah.",
         "triggers": {
           "branch_linked": {

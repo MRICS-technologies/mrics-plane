@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Statussen automatiseren",
-        "description_on": "Werkitems gaan mee wanneer hun GitHub-branch of pull request verder gaat. Een status die iemand handmatig heeft ingesteld, wordt nooit teruggezet, en voltooide of geannuleerde items blijven staan.",
+        "description_on": "Werkitems gaan vooruit wanneer hun GitHub-branch of pull request verder gaat. Ze gaan alleen terug wanneer een reviewer om wijzigingen vraagt of een pull request zonder merge wordt gesloten. Voltooide en geannuleerde items blijven staan.",
         "description_off": "Uit. Pull requests worden nog steeds aan werkitems gekoppeld, maar statussen veranderen niet.",
         "triggers": {
           "branch_linked": {

@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automate states",
-        "description_on": "Work items move when their GitHub branch or pull request moves. A state someone set by hand is never moved back, and Done or Cancelled items stay put.",
+        "description_on": "Work items move forward as their GitHub branch or pull request moves. They only move back when a reviewer requests changes or a pull request is closed without merging. Done and Cancelled items stay put.",
         "description_off": "Off. Pull requests still link to work items, but states don't change.",
         "triggers": {
           "branch_linked": {

@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Status automatisieren",
-        "description_on": "Arbeitselemente wechseln den Status mit ihrem GitHub-Branch oder Pull Request. Ein von Hand gesetzter Status wird nie zurückgenommen, und erledigte oder abgebrochene Elemente bleiben, wo sie sind.",
+        "description_on": "Arbeitselemente rücken vor, wenn ihr GitHub-Branch oder Pull Request vorankommt. Zurückgesetzt werden sie nur, wenn ein Reviewer Änderungen anfordert oder ein Pull Request ohne Merge geschlossen wird. Abgeschlossene und abgebrochene Elemente bleiben, wo sie sind.",
         "description_off": "Aus. Pull Requests werden weiterhin mit Arbeitselementen verknüpft, aber der Status ändert sich nicht.",
         "triggers": {
           "branch_linked": {

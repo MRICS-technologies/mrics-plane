@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatizace stavů",
-        "description_on": "Pracovní položky mění stav, když se posune jejich větev nebo pull request na GitHubu. Ručně nastavený stav se nikdy nevrací a dokončené nebo zrušené položky zůstávají beze změny.",
+        "description_on": "Pracovní položky se posouvají dopředu, jak postupuje jejich větev nebo pull request na GitHubu. Zpět se vracejí jen tehdy, když recenzent požádá o změny nebo když se pull request zavře bez sloučení. Dokončené a zrušené položky zůstávají beze změny.",
         "description_off": "Vypnuto. Pull requesty se dál propojují s pracovními položkami, ale stavy se nemění.",
         "triggers": {
           "branch_linked": {

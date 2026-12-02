@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatizar estados",
-        "description_on": "Os itens de trabalho mudam de estado quando o branch ou a pull request deles no GitHub avança. Um estado definido manualmente nunca é revertido, e itens concluídos ou cancelados ficam onde estão.",
+        "description_on": "Os itens de trabalho avançam conforme o branch ou a pull request deles no GitHub avança. Eles só voltam quando um revisor pede alterações ou uma pull request é fechada sem ser mesclada. Itens concluídos e cancelados ficam onde estão.",
         "description_off": "Desativada. As pull requests continuam vinculadas aos itens de trabalho, mas os estados não mudam.",
         "triggers": {
           "branch_linked": {

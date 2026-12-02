@@ -372,7 +372,7 @@
       },
       "state_automation": {
         "title": "Automatizarea stărilor",
-        "description_on": "Activitățile își schimbă starea când ramura sau pull request-ul lor din GitHub avansează. O stare setată manual nu este anulată niciodată, iar activitățile finalizate sau anulate rămân neschimbate.",
+        "description_on": "Activitățile avansează odată cu ramura sau pull request-ul lor din GitHub. Se mută înapoi doar când un recenzent cere modificări sau când un pull request este închis fără a fi îmbinat. Activitățile finalizate și anulate rămân neschimbate.",
         "description_off": "Dezactivată. Pull request-urile se leagă în continuare de activități, dar stările nu se schimbă.",
         "triggers": {
           "branch_linked": {
