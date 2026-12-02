@@ -30,6 +30,8 @@ type Props = {
   stateOptions: TStateAutomationOption[];
   doNothingOption: TStateAutomationOption;
   value: TStateAutomationOption;
+  /** The state id the server holds; it can be a deleted state's, which `value` shows as "Do nothing". */
+  savedId: string | null;
   /** Saves the trigger's target; `null` is "Do nothing". */
   onChange: (stateId: string | null) => Promise<void>;
   isPending: boolean;
@@ -37,13 +39,15 @@ type Props = {
 };
 
 export function StateAutomationTriggerRow(props: Props) {
-  const { name, description, stateOptions, doNothingOption, value, onChange, isPending, error } = props;
+  const { name, description, stateOptions, doNothingOption, value, savedId, onChange, isPending, error } = props;
   const { t } = useTranslation();
   const controlRef = useRef<HTMLDivElement>(null);
 
   const handleChange = async (id: string) => {
-    if (isPending || id === value.id) return;
-    await onChange(id === DO_NOTHING_ID ? null : id);
+    const stateId = id === DO_NOTHING_ID ? null : id;
+    // Compared with the saved id, not the shown value: "Do nothing" over a deleted state still has to send null.
+    if (isPending || stateId === savedId) return;
+    await onChange(stateId);
     // The trigger is disabled while it saves, which drops its focus; give it back unless the user has moved on.
     window.setTimeout(() => {
       if (document.activeElement === document.body)

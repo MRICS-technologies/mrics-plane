@@ -305,6 +305,7 @@ export const StateAutomation = observer(function StateAutomation(props: Props) {
               stateOptions={stateOptions}
               doNothingOption={doNothingOption}
               value={value}
+              savedId={settings[field]}
               onChange={async (stateId) => {
                 await save({ [field]: stateId }, t(`${I18N}.toasts.saved`));
               }}
