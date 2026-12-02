@@ -369,6 +369,58 @@
           "load_failed": "Repozitoriile implicite ale echipelor nu au putut fi încărcate. Încercați din nou.",
           "save_failed": "Repozitoriul implicit al echipei nu a putut fi salvat. Încercați din nou."
         }
+      },
+      "state_automation": {
+        "title": "Automatizarea stărilor",
+        "description_on": "Activitățile avansează odată cu ramura sau pull request-ul lor din GitHub. Se mută înapoi doar când un recenzent cere modificări sau când un pull request este închis fără a fi îmbinat. Activitățile finalizate și anulate rămân neschimbate.",
+        "description_off": "Dezactivată. Pull request-urile se leagă în continuare de activități, dar stările nu se schimbă.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Ramură legată",
+            "description": "O ramură este creată sau legată dintr-o activitate."
+          },
+          "ready_for_review": {
+            "name": "PR gata de revizuire",
+            "description": "Se deschide un pull request sau o ciornă este marcată ca gata."
+          },
+          "changes_requested": {
+            "name": "Modificări solicitate",
+            "description": "Un recenzent cere modificări. Recenzia este copiată în activitate ca un comentariu."
+          },
+          "approved": {
+            "name": "PR aprobat",
+            "description": "Un recenzent aprobă pull request-ul."
+          },
+          "merged": {
+            "name": "PR îmbinat",
+            "description": "Pull request-ul este îmbinat în ramura țintă."
+          }
+        },
+        "do_nothing": "Nicio acțiune",
+        "picker_label": "Stare pentru {trigger}",
+        "merge_rule": {
+          "label": "La îmbinarea unui PR, se mută",
+          "all_linked": "Toate activitățile legate",
+          "closes_only": "Doar activitățile numite cu Closes",
+          "closes_only_description": "Activitățile numite în titlul sau descrierea PR-ului cu Closes, Fixes sau Resolves."
+        },
+        "target_branch": {
+          "label": "Ramura țintă",
+          "placeholder": "Ramura implicită a repozitoriului",
+          "hint": "Lăsați gol pentru a folosi ramura implicită a fiecărui repozitoriu. Îmbinările în alte ramuri adaugă doar un comentariu."
+        },
+        "toasts": {
+          "saved": "Automatizare salvată.",
+          "enabled": "Automatizarea stărilor este activată.",
+          "disabled": "Automatizarea stărilor este dezactivată."
+        },
+        "errors": {
+          "branch_whitespace": "Numele ramurilor nu pot conține spații.",
+          "branch_dots": "Numele ramurilor nu pot conține „..”.",
+          "branch_too_long": "Folosiți cel mult 255 de caractere.",
+          "load_failed": "Setările de automatizare nu au putut fi încărcate.",
+          "save_failed": "Salvarea nu a reușit. Încercați din nou."
+        }
       }
     },
     "empty_state": {

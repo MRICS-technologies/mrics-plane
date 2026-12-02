@@ -9,6 +9,7 @@ import { observer } from "mobx-react";
 import { StateOutline } from "@makeplane/propel/icons";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 // components
+import { ActivityViaGithubPr } from "@/components/github/activity-via-pr";
 import { IssueActivityBlockComponent, IssueLink } from "./";
 // icons
 
@@ -32,6 +33,7 @@ export const IssueStateActivity = observer(function IssueStateActivity(props: TI
     >
       <>
         set the state to <span className="font-medium text-primary">{activity.new_value}</span>
+        <ActivityViaGithubPr activity={activity} />
         {showIssue ? ` for ` : ``}
         {showIssue && <IssueLink activityId={activityId} />}.
       </>

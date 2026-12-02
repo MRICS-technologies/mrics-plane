@@ -369,6 +369,58 @@
           "load_failed": "Repositori bawaan tim tidak dapat dimuat. Silakan coba lagi.",
           "save_failed": "Repositori bawaan tim tidak dapat disimpan. Silakan coba lagi."
         }
+      },
+      "state_automation": {
+        "title": "Otomatiskan status",
+        "description_on": "Item kerja bergerak maju seiring perkembangan branch atau pull request GitHub-nya. Item hanya mundur saat peninjau meminta perubahan atau pull request ditutup tanpa di-merge. Item yang selesai dan dibatalkan tetap di tempatnya.",
+        "description_off": "Nonaktif. Pull request tetap tertaut ke item kerja, tetapi status tidak berubah.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch ditautkan",
+            "description": "Branch dibuat atau ditautkan dari item kerja."
+          },
+          "ready_for_review": {
+            "name": "PR siap ditinjau",
+            "description": "Pull request dibuka, atau draf ditandai siap."
+          },
+          "changes_requested": {
+            "name": "Perubahan diminta",
+            "description": "Peninjau meminta perubahan. Tinjauan disalin ke item kerja sebagai komentar."
+          },
+          "approved": {
+            "name": "PR disetujui",
+            "description": "Peninjau menyetujui pull request."
+          },
+          "merged": {
+            "name": "PR di-merge",
+            "description": "Pull request di-merge ke branch target."
+          }
+        },
+        "do_nothing": "Tidak ada tindakan",
+        "picker_label": "Status untuk {trigger}",
+        "merge_rule": {
+          "label": "Saat PR di-merge, pindahkan",
+          "all_linked": "Semua item kerja yang tertaut",
+          "closes_only": "Hanya item yang disebut dengan Closes",
+          "closes_only_description": "Item yang disebut di judul atau deskripsi PR dengan Closes, Fixes, atau Resolves."
+        },
+        "target_branch": {
+          "label": "Branch target",
+          "placeholder": "Branch bawaan repositori",
+          "hint": "Biarkan kosong untuk memakai branch bawaan setiap repositori. Merge ke branch lain hanya menambahkan komentar."
+        },
+        "toasts": {
+          "saved": "Otomatisasi disimpan.",
+          "enabled": "Otomatisasi status aktif.",
+          "disabled": "Otomatisasi status nonaktif."
+        },
+        "errors": {
+          "branch_whitespace": "Nama branch tidak boleh berisi spasi.",
+          "branch_dots": "Nama branch tidak boleh berisi \"..\".",
+          "branch_too_long": "Gunakan maksimal 255 karakter.",
+          "load_failed": "Tidak dapat memuat pengaturan otomatisasi.",
+          "save_failed": "Tidak dapat menyimpan. Coba lagi."
+        }
       }
     },
     "empty_state": {

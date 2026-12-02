@@ -106,6 +106,8 @@ export const GITHUB_PROJECT_MAPPINGS_KEY = (workspaceSlug: string, projectId: st
   `GITHUB_PROJECT_MAPPINGS_${workspaceSlug.toUpperCase()}_${projectId.toUpperCase()}`;
 export const GITHUB_PROJECT_TEAM_REPOSITORIES_KEY = (workspaceSlug: string, projectId: string) =>
   `GITHUB_PROJECT_TEAM_REPOSITORIES_${workspaceSlug.toUpperCase()}_${projectId.toUpperCase()}`;
+export const GITHUB_PROJECT_STATE_AUTOMATION_KEY = (workspaceSlug: string, projectId: string) =>
+  `GITHUB_PROJECT_STATE_AUTOMATION_${workspaceSlug.toUpperCase()}_${projectId.toUpperCase()}`;
 export const WORKSPACE_TEAMS_KEY = (workspaceSlug: string) => `WORKSPACE_TEAMS_${workspaceSlug.toUpperCase()}`;
 export const PROJECT_TEAMS_KEY = (workspaceSlug: string, projectId: string) =>
   `PROJECT_TEAMS_${workspaceSlug.toUpperCase()}_${projectId.toUpperCase()}`;

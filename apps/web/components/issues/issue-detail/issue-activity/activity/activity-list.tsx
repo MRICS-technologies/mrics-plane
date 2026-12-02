@@ -31,6 +31,7 @@ import {
   IssueArchivedAtActivity,
   IssueInboxActivity,
   IssueRoutingRuleActivity,
+  IssueGithubActivity,
 } from "./actions";
 
 type TIssueActivityItem = {
@@ -94,6 +95,8 @@ export const IssueActivityItem = observer(function IssueActivityItem(props: TIss
       return <IssueInboxActivity {...componentDefaultProps} />;
     case "routing_rule":
       return <IssueRoutingRuleActivity {...componentDefaultProps} />;
+    case "github":
+      return <IssueGithubActivity {...componentDefaultProps} />;
     default:
       return null;
   }

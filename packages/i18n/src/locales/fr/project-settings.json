@@ -369,6 +369,58 @@
           "load_failed": "Impossible de charger les dépôts par défaut des équipes. Veuillez réessayer.",
           "save_failed": "Impossible d’enregistrer le dépôt par défaut de l’équipe. Veuillez réessayer."
         }
+      },
+      "state_automation": {
+        "title": "Automatiser les états",
+        "description_on": "Les éléments de travail avancent au fil de leur branche ou de leur pull request GitHub. Ils ne reculent que lorsqu’un relecteur demande des modifications ou qu’une pull request est fermée sans être fusionnée. Les éléments terminés et annulés ne bougent pas.",
+        "description_off": "Désactivé. Les pull requests restent liées aux éléments de travail, mais les états ne changent pas.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branche liée",
+            "description": "Une branche est créée ou liée depuis un élément de travail."
+          },
+          "ready_for_review": {
+            "name": "PR prête pour la revue",
+            "description": "Une pull request est ouverte, ou un brouillon est marqué comme prêt."
+          },
+          "changes_requested": {
+            "name": "Modifications demandées",
+            "description": "Un relecteur demande des modifications. La revue est copiée dans l’élément de travail sous forme de commentaire."
+          },
+          "approved": {
+            "name": "PR approuvée",
+            "description": "Un relecteur approuve la pull request."
+          },
+          "merged": {
+            "name": "PR fusionnée",
+            "description": "La pull request est fusionnée dans la branche cible."
+          }
+        },
+        "do_nothing": "Ne rien faire",
+        "picker_label": "État pour {trigger}",
+        "merge_rule": {
+          "label": "Quand une PR est fusionnée, déplacer",
+          "all_linked": "Tous les éléments de travail liés",
+          "closes_only": "Seulement les éléments cités avec Closes",
+          "closes_only_description": "Éléments cités dans le titre ou la description de la PR avec Closes, Fixes ou Resolves."
+        },
+        "target_branch": {
+          "label": "Branche cible",
+          "placeholder": "Branche par défaut du dépôt",
+          "hint": "Laissez vide pour utiliser la branche par défaut de chaque dépôt. Les fusions dans d’autres branches ajoutent seulement un commentaire."
+        },
+        "toasts": {
+          "saved": "Automatisation enregistrée.",
+          "enabled": "Automatisation des états activée.",
+          "disabled": "Automatisation des états désactivée."
+        },
+        "errors": {
+          "branch_whitespace": "Les noms de branche ne peuvent pas contenir d’espaces.",
+          "branch_dots": "Les noms de branche ne peuvent pas contenir « .. ».",
+          "branch_too_long": "Utilisez 255 caractères au maximum.",
+          "load_failed": "Impossible de charger les paramètres d’automatisation.",
+          "save_failed": "Échec de l’enregistrement. Réessayez."
+        }
       }
     },
     "empty_state": {

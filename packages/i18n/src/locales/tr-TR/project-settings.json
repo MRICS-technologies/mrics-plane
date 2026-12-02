@@ -369,6 +369,58 @@
           "load_failed": "Takımların varsayılan depoları yüklenemedi. Lütfen tekrar deneyin.",
           "save_failed": "Takımın varsayılan deposu kaydedilemedi. Lütfen tekrar deneyin."
         }
+      },
+      "state_automation": {
+        "title": "Durum otomasyonu",
+        "description_on": "İş öğeleri, GitHub dalları veya pull request'leri ilerledikçe ileri taşınır. Yalnızca bir gözden geçiren değişiklik istediğinde veya bir pull request birleştirilmeden kapatıldığında geri taşınır. Tamamlanmış ve iptal edilmiş öğeler yerinde kalır.",
+        "description_off": "Kapalı. Pull request'ler iş öğelerine bağlanmaya devam eder ancak durumlar değişmez.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Dal bağlandı",
+            "description": "Bir iş öğesinden dal oluşturulur veya bağlanır."
+          },
+          "ready_for_review": {
+            "name": "PR incelemeye hazır",
+            "description": "Bir pull request açılır veya bir taslak hazır olarak işaretlenir."
+          },
+          "changes_requested": {
+            "name": "Değişiklik istendi",
+            "description": "Bir gözden geçiren değişiklik ister. İnceleme, iş öğesine yorum olarak kopyalanır."
+          },
+          "approved": {
+            "name": "PR onaylandı",
+            "description": "Bir gözden geçiren pull request'i onaylar."
+          },
+          "merged": {
+            "name": "PR birleştirildi",
+            "description": "Pull request hedef dala birleştirilir."
+          }
+        },
+        "do_nothing": "İşlem yapılmasın",
+        "picker_label": "Durum: {trigger}",
+        "merge_rule": {
+          "label": "Bir PR birleştirildiğinde taşınacaklar",
+          "all_linked": "Bağlı tüm iş öğeleri",
+          "closes_only": "Yalnızca Closes ile belirtilen öğeler",
+          "closes_only_description": "PR başlığında veya açıklamasında Closes, Fixes ya da Resolves ile belirtilen öğeler."
+        },
+        "target_branch": {
+          "label": "Hedef dal",
+          "placeholder": "Deponun varsayılan dalı",
+          "hint": "Her deponun varsayılan dalını kullanmak için boş bırakın. Diğer dallara yapılan birleştirmeler yalnızca yorum ekler."
+        },
+        "toasts": {
+          "saved": "Otomasyon kaydedildi.",
+          "enabled": "Durum otomasyonu açık.",
+          "disabled": "Durum otomasyonu kapalı."
+        },
+        "errors": {
+          "branch_whitespace": "Dal adları boşluk içeremez.",
+          "branch_dots": "Dal adları \"..\" içeremez.",
+          "branch_too_long": "En fazla 255 karakter kullanın.",
+          "load_failed": "Otomasyon ayarları yüklenemedi.",
+          "save_failed": "Kaydedilemedi. Tekrar deneyin."
+        }
       }
     },
     "empty_state": {

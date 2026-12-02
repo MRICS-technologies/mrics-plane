@@ -21,10 +21,12 @@ type TIssueActivityBlockComponent = {
   ends: "top" | "bottom" | undefined;
   children: ReactNode;
   customUserName?: string;
+  /** For entries whose text is a whole sentence of its own, not something the actor did. */
+  hideActor?: boolean;
 };
 
 export function IssueActivityBlockComponent(props: TIssueActivityBlockComponent) {
-  const { icon, activityId, ends, children, customUserName } = props;
+  const { icon, activityId, ends, children, customUserName, hideActor = false } = props;
   // hooks
   const {
     activity: { getActivityById },
@@ -38,7 +40,7 @@ export function IssueActivityBlockComponent(props: TIssueActivityBlockComponent)
       icon={icon ?? <HierarchyOutline />}
       showConnector={ends !== "bottom"}
       actor={
-        !activity?.field && activity?.verb === "created" ? (
+        hideActor ? undefined : !activity?.field && activity?.verb === "created" ? (
           <IssueCreatorDisplay activityId={activityId} customUserName={customUserName} />
         ) : (
           <IssueUser activityId={activityId} customUserName={customUserName} />
