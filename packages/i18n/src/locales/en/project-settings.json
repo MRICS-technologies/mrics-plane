@@ -369,6 +369,58 @@
           "load_failed": "We couldn't load the team defaults. Please try again.",
           "save_failed": "The team default could not be saved. Please try again."
         }
+      },
+      "state_automation": {
+        "title": "Automate states",
+        "description_on": "Work items move when their GitHub branch or pull request moves. A state someone set by hand is never moved back, and Done or Cancelled items stay put.",
+        "description_off": "Off. Pull requests still link to work items, but states don't change.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch linked",
+            "description": "A branch is created or linked from a work item."
+          },
+          "ready_for_review": {
+            "name": "PR ready for review",
+            "description": "A pull request is opened, or a draft is marked ready."
+          },
+          "changes_requested": {
+            "name": "Changes requested",
+            "description": "A reviewer asks for changes. The review is copied to the work item as a comment."
+          },
+          "approved": {
+            "name": "PR approved",
+            "description": "A reviewer approves the pull request."
+          },
+          "merged": {
+            "name": "PR merged",
+            "description": "The pull request is merged into the target branch."
+          }
+        },
+        "do_nothing": "Do nothing",
+        "picker_label": "State for {trigger}",
+        "merge_rule": {
+          "label": "When a PR is merged, move",
+          "all_linked": "All linked work items",
+          "closes_only": "Only items named with Closes",
+          "closes_only_description": "Items named in the PR title or description with Closes, Fixes or Resolves."
+        },
+        "target_branch": {
+          "label": "Target branch",
+          "placeholder": "Repository's default branch",
+          "hint": "Leave empty to use each repository's default branch. Merges into other branches only add a comment."
+        },
+        "toasts": {
+          "saved": "Automation saved.",
+          "enabled": "State automation on.",
+          "disabled": "State automation off."
+        },
+        "errors": {
+          "branch_whitespace": "Branch names can't contain spaces.",
+          "branch_dots": "Branch names can't contain “..”.",
+          "branch_too_long": "Use 255 characters or fewer.",
+          "load_failed": "Couldn't load the automation settings.",
+          "save_failed": "Couldn't save. Try again."
+        }
       }
     },
     "empty_state": {
