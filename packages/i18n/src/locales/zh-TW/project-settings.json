@@ -397,7 +397,7 @@
           }
         },
         "do_nothing": "不執行動作",
-        "picker_label": "{trigger}的狀態",
+        "picker_label": "{trigger}時的狀態",
         "merge_rule": {
           "label": "PR 合併時，移動",
           "all_linked": "所有已連結的工作事項",

@@ -397,7 +397,7 @@
           }
         },
         "do_nothing": "何もしない",
-        "picker_label": "{trigger}のステータス",
+        "picker_label": "{trigger}時のステータス",
         "merge_rule": {
           "label": "PRがマージされたときに移動する項目",
           "all_linked": "リンクされたすべての作業項目",

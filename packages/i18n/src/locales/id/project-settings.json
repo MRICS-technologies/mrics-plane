@@ -396,7 +396,7 @@
             "description": "Pull request di-merge ke branch target."
           }
         },
-        "do_nothing": "Jangan lakukan apa pun",
+        "do_nothing": "Tidak ada tindakan",
         "picker_label": "Status untuk {trigger}",
         "merge_rule": {
           "label": "Saat PR di-merge, pindahkan",
@@ -406,8 +406,8 @@
         },
         "target_branch": {
           "label": "Branch target",
-          "placeholder": "Branch default repositori",
-          "hint": "Biarkan kosong untuk memakai branch default setiap repositori. Merge ke branch lain hanya menambahkan komentar."
+          "placeholder": "Branch bawaan repositori",
+          "hint": "Biarkan kosong untuk memakai branch bawaan setiap repositori. Merge ke branch lain hanya menambahkan komentar."
         },
         "toasts": {
           "saved": "Otomatisasi disimpan.",

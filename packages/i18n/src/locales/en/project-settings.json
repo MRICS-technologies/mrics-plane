@@ -416,7 +416,7 @@
         },
         "errors": {
           "branch_whitespace": "Branch names can't contain spaces.",
-          "branch_dots": "Branch names can't contain “..”.",
+          "branch_dots": "Branch names can't contain \"..\".",
           "branch_too_long": "Use 255 characters or fewer.",
           "load_failed": "Couldn't load the automation settings.",
           "save_failed": "Couldn't save. Try again."

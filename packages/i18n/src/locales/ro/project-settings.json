@@ -406,8 +406,8 @@
         },
         "target_branch": {
           "label": "Ramura țintă",
-          "placeholder": "Ramura implicită a depozitului",
-          "hint": "Lăsați gol pentru a folosi ramura implicită a fiecărui depozit. Îmbinările în alte ramuri adaugă doar un comentariu."
+          "placeholder": "Ramura implicită a repozitoriului",
+          "hint": "Lăsați gol pentru a folosi ramura implicită a fiecărui repozitoriu. Îmbinările în alte ramuri adaugă doar un comentariu."
         },
         "toasts": {
           "saved": "Automatizare salvată.",

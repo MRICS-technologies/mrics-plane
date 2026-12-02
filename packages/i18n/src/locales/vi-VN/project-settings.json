@@ -406,8 +406,8 @@
         },
         "target_branch": {
           "label": "Nhánh đích",
-          "placeholder": "Nhánh mặc định của kho mã",
-          "hint": "Để trống để dùng nhánh mặc định của từng kho mã. Hợp nhất vào nhánh khác chỉ thêm một bình luận."
+          "placeholder": "Nhánh mặc định của kho lưu trữ",
+          "hint": "Để trống để dùng nhánh mặc định của từng kho lưu trữ. Hợp nhất vào nhánh khác chỉ thêm một bình luận."
         },
         "toasts": {
           "saved": "Đã lưu tự động hóa.",

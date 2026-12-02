@@ -397,7 +397,7 @@
           }
         },
         "do_nothing": "İşlem yapılmasın",
-        "picker_label": "{trigger} için durum",
+        "picker_label": "Durum: {trigger}",
         "merge_rule": {
           "label": "Bir PR birleştirildiğinde taşınacaklar",
           "all_linked": "Bağlı tüm iş öğeleri",

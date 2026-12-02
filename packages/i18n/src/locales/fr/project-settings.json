@@ -385,7 +385,7 @@
           },
           "changes_requested": {
             "name": "Modifications demandées",
-            "description": "Un relecteur demande des modifications. La revue est copiée dans l'élément de travail sous forme de commentaire."
+            "description": "Un relecteur demande des modifications. La revue est copiée dans l’élément de travail sous forme de commentaire."
           },
           "approved": {
             "name": "PR approuvée",
@@ -407,7 +407,7 @@
         "target_branch": {
           "label": "Branche cible",
           "placeholder": "Branche par défaut du dépôt",
-          "hint": "Laissez vide pour utiliser la branche par défaut de chaque dépôt. Les fusions dans d'autres branches ajoutent seulement un commentaire."
+          "hint": "Laissez vide pour utiliser la branche par défaut de chaque dépôt. Les fusions dans d’autres branches ajoutent seulement un commentaire."
         },
         "toasts": {
           "saved": "Automatisation enregistrée.",
@@ -415,11 +415,11 @@
           "disabled": "Automatisation des états désactivée."
         },
         "errors": {
-          "branch_whitespace": "Les noms de branche ne peuvent pas contenir d'espaces.",
+          "branch_whitespace": "Les noms de branche ne peuvent pas contenir d’espaces.",
           "branch_dots": "Les noms de branche ne peuvent pas contenir « .. ».",
           "branch_too_long": "Utilisez 255 caractères au maximum.",
-          "load_failed": "Impossible de charger les paramètres d'automatisation.",
-          "save_failed": "Échec de l'enregistrement. Réessayez."
+          "load_failed": "Impossible de charger les paramètres d’automatisation.",
+          "save_failed": "Échec de l’enregistrement. Réessayez."
         }
       }
     },

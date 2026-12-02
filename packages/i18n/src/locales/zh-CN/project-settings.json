@@ -397,7 +397,7 @@
           }
         },
         "do_nothing": "不执行操作",
-        "picker_label": "{trigger}的状态",
+        "picker_label": "{trigger}时的状态",
         "merge_rule": {
           "label": "PR 合并时，移动",
           "all_linked": "所有关联的工作项",
