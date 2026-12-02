@@ -369,6 +369,58 @@
           "load_failed": "No se pudieron cargar los repositorios predeterminados de los equipos. Inténtelo de nuevo.",
           "save_failed": "No se pudo guardar el repositorio predeterminado del equipo. Inténtelo de nuevo."
         }
+      },
+      "state_automation": {
+        "title": "Automatizar estados",
+        "description_on": "Los elementos de trabajo cambian de estado cuando avanza su rama o pull request de GitHub. Un estado que alguien puso a mano nunca se revierte, y los elementos completados o cancelados no se mueven.",
+        "description_off": "Desactivado. Las pull requests se siguen vinculando a los elementos de trabajo, pero los estados no cambian.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Rama vinculada",
+            "description": "Se crea o vincula una rama desde un elemento de trabajo."
+          },
+          "ready_for_review": {
+            "name": "PR lista para revisión",
+            "description": "Se abre una pull request o se marca un borrador como listo."
+          },
+          "changes_requested": {
+            "name": "Cambios solicitados",
+            "description": "Un revisor pide cambios. La revisión se copia en el elemento de trabajo como comentario."
+          },
+          "approved": {
+            "name": "PR aprobada",
+            "description": "Un revisor aprueba la pull request."
+          },
+          "merged": {
+            "name": "PR fusionada",
+            "description": "La pull request se fusiona en la rama de destino."
+          }
+        },
+        "do_nothing": "No hacer nada",
+        "picker_label": "Estado para {trigger}",
+        "merge_rule": {
+          "label": "Al fusionar una PR, mover",
+          "all_linked": "Todos los elementos de trabajo vinculados",
+          "closes_only": "Solo los elementos nombrados con Closes",
+          "closes_only_description": "Elementos nombrados en el título o la descripción de la PR con Closes, Fixes o Resolves."
+        },
+        "target_branch": {
+          "label": "Rama de destino",
+          "placeholder": "Rama predeterminada del repositorio",
+          "hint": "Déjelo vacío para usar la rama predeterminada de cada repositorio. Las fusiones en otras ramas solo agregan un comentario."
+        },
+        "toasts": {
+          "saved": "Automatización guardada.",
+          "enabled": "Automatización de estados activada.",
+          "disabled": "Automatización de estados desactivada."
+        },
+        "errors": {
+          "branch_whitespace": "Los nombres de rama no pueden contener espacios.",
+          "branch_dots": "Los nombres de rama no pueden contener «..».",
+          "branch_too_long": "Use 255 caracteres o menos.",
+          "load_failed": "No se pudo cargar la configuración de automatización.",
+          "save_failed": "No se pudo guardar. Inténtelo de nuevo."
+        }
       }
     },
     "empty_state": {

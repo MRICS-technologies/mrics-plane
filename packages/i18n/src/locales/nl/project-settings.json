@@ -369,6 +369,58 @@
           "load_failed": "We konden de standaardrepository's van de teams niet laden. Probeer het opnieuw.",
           "save_failed": "De standaardrepository van het team kon niet worden opgeslagen. Probeer het opnieuw."
         }
+      },
+      "state_automation": {
+        "title": "Statussen automatiseren",
+        "description_on": "Werkitems gaan mee wanneer hun GitHub-branch of pull request verder gaat. Een status die iemand handmatig heeft ingesteld, wordt nooit teruggezet, en voltooide of geannuleerde items blijven staan.",
+        "description_off": "Uit. Pull requests worden nog steeds aan werkitems gekoppeld, maar statussen veranderen niet.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch gekoppeld",
+            "description": "Er wordt een branch aangemaakt of gekoppeld vanuit een werkitem."
+          },
+          "ready_for_review": {
+            "name": "PR klaar voor review",
+            "description": "Er wordt een pull request geopend, of een concept wordt als klaar gemarkeerd."
+          },
+          "changes_requested": {
+            "name": "Wijzigingen gevraagd",
+            "description": "Een reviewer vraagt om wijzigingen. De review wordt als opmerking naar het werkitem gekopieerd."
+          },
+          "approved": {
+            "name": "PR goedgekeurd",
+            "description": "Een reviewer keurt de pull request goed."
+          },
+          "merged": {
+            "name": "PR gemerged",
+            "description": "De pull request wordt in de doelbranch gemerged."
+          }
+        },
+        "do_nothing": "Niets doen",
+        "picker_label": "Status voor {trigger}",
+        "merge_rule": {
+          "label": "Als een PR wordt gemerged, verplaats",
+          "all_linked": "Alle gekoppelde werkitems",
+          "closes_only": "Alleen items genoemd met Closes",
+          "closes_only_description": "Items die in de titel of beschrijving van de PR met Closes, Fixes of Resolves worden genoemd."
+        },
+        "target_branch": {
+          "label": "Doelbranch",
+          "placeholder": "Standaardbranch van de repository",
+          "hint": "Laat leeg om de standaardbranch van elke repository te gebruiken. Merges naar andere branches voegen alleen een opmerking toe."
+        },
+        "toasts": {
+          "saved": "Automatisering opgeslagen.",
+          "enabled": "Statusautomatisering aan.",
+          "disabled": "Statusautomatisering uit."
+        },
+        "errors": {
+          "branch_whitespace": "Branchnamen mogen geen spaties bevatten.",
+          "branch_dots": "Branchnamen mogen geen “..” bevatten.",
+          "branch_too_long": "Gebruik maximaal 255 tekens.",
+          "load_failed": "Kan de automatiseringsinstellingen niet laden.",
+          "save_failed": "Opslaan mislukt. Probeer het opnieuw."
+        }
       }
     },
     "empty_state": {

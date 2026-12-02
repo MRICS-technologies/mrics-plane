@@ -369,6 +369,58 @@
           "load_failed": "Không thể tải kho lưu trữ mặc định của các nhóm. Vui lòng thử lại.",
           "save_failed": "Không thể lưu kho lưu trữ mặc định của nhóm. Vui lòng thử lại."
         }
+      },
+      "state_automation": {
+        "title": "Tự động chuyển trạng thái",
+        "description_on": "Mục công việc tự chuyển trạng thái khi nhánh hoặc pull request GitHub của nó tiến triển. Trạng thái do người đặt thủ công không bao giờ bị đổi ngược lại, và các mục đã hoàn thành hoặc đã hủy được giữ nguyên.",
+        "description_off": "Tắt. Pull request vẫn được liên kết với mục công việc, nhưng trạng thái không thay đổi.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Đã liên kết nhánh",
+            "description": "Một nhánh được tạo hoặc liên kết từ mục công việc."
+          },
+          "ready_for_review": {
+            "name": "PR sẵn sàng để xem xét",
+            "description": "Một pull request được mở, hoặc một bản nháp được đánh dấu là sẵn sàng."
+          },
+          "changes_requested": {
+            "name": "Yêu cầu thay đổi",
+            "description": "Người xem xét yêu cầu thay đổi. Nội dung xem xét được sao chép vào mục công việc dưới dạng bình luận."
+          },
+          "approved": {
+            "name": "PR được phê duyệt",
+            "description": "Người xem xét phê duyệt pull request."
+          },
+          "merged": {
+            "name": "PR đã hợp nhất",
+            "description": "Pull request được hợp nhất vào nhánh đích."
+          }
+        },
+        "do_nothing": "Không làm gì",
+        "picker_label": "Trạng thái cho {trigger}",
+        "merge_rule": {
+          "label": "Khi PR được hợp nhất, chuyển",
+          "all_linked": "Tất cả mục công việc được liên kết",
+          "closes_only": "Chỉ các mục được nêu bằng Closes",
+          "closes_only_description": "Các mục được nêu trong tiêu đề hoặc mô tả PR bằng Closes, Fixes hoặc Resolves."
+        },
+        "target_branch": {
+          "label": "Nhánh đích",
+          "placeholder": "Nhánh mặc định của kho mã",
+          "hint": "Để trống để dùng nhánh mặc định của từng kho mã. Hợp nhất vào nhánh khác chỉ thêm một bình luận."
+        },
+        "toasts": {
+          "saved": "Đã lưu tự động hóa.",
+          "enabled": "Đã bật tự động chuyển trạng thái.",
+          "disabled": "Đã tắt tự động chuyển trạng thái."
+        },
+        "errors": {
+          "branch_whitespace": "Tên nhánh không được chứa dấu cách.",
+          "branch_dots": "Tên nhánh không được chứa \"..\".",
+          "branch_too_long": "Dùng tối đa 255 ký tự.",
+          "load_failed": "Không thể tải cài đặt tự động hóa.",
+          "save_failed": "Không thể lưu. Hãy thử lại."
+        }
       }
     },
     "empty_state": {

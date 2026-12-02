@@ -369,6 +369,58 @@
           "load_failed": "Impossibile caricare i repository predefiniti dei team. Riprovi.",
           "save_failed": "Impossibile salvare il repository predefinito del team. Riprovi."
         }
+      },
+      "state_automation": {
+        "title": "Automatizza gli stati",
+        "description_on": "Gli elementi di lavoro cambiano stato quando il loro branch o la loro pull request su GitHub avanza. Uno stato impostato a mano non viene mai annullato, e gli elementi completati o annullati restano dove sono.",
+        "description_off": "Disattivata. Le pull request restano collegate agli elementi di lavoro, ma gli stati non cambiano.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch collegato",
+            "description": "Un branch viene creato o collegato da un elemento di lavoro."
+          },
+          "ready_for_review": {
+            "name": "PR pronta per la revisione",
+            "description": "Viene aperta una pull request, o una bozza viene segnata come pronta."
+          },
+          "changes_requested": {
+            "name": "Modifiche richieste",
+            "description": "Un revisore chiede modifiche. La revisione viene copiata nell'elemento di lavoro come commento."
+          },
+          "approved": {
+            "name": "PR approvata",
+            "description": "Un revisore approva la pull request."
+          },
+          "merged": {
+            "name": "PR unita",
+            "description": "La pull request viene unita nel branch di destinazione."
+          }
+        },
+        "do_nothing": "Non fare nulla",
+        "picker_label": "Stato per {trigger}",
+        "merge_rule": {
+          "label": "Quando una PR viene unita, sposta",
+          "all_linked": "Tutti gli elementi di lavoro collegati",
+          "closes_only": "Solo gli elementi indicati con Closes",
+          "closes_only_description": "Elementi indicati nel titolo o nella descrizione della PR con Closes, Fixes o Resolves."
+        },
+        "target_branch": {
+          "label": "Branch di destinazione",
+          "placeholder": "Branch predefinito del repository",
+          "hint": "Lasci vuoto per usare il branch predefinito di ciascun repository. Le unioni in altri branch aggiungono solo un commento."
+        },
+        "toasts": {
+          "saved": "Automazione salvata.",
+          "enabled": "Automazione degli stati attivata.",
+          "disabled": "Automazione degli stati disattivata."
+        },
+        "errors": {
+          "branch_whitespace": "I nomi dei branch non possono contenere spazi.",
+          "branch_dots": "I nomi dei branch non possono contenere «..».",
+          "branch_too_long": "Usi al massimo 255 caratteri.",
+          "load_failed": "Impossibile caricare le impostazioni di automazione.",
+          "save_failed": "Impossibile salvare. Riprovi."
+        }
       }
     },
     "empty_state": {

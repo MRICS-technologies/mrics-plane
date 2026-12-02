@@ -369,6 +369,58 @@
           "load_failed": "Nie udało się wczytać domyślnych repozytoriów zespołów. Prosimy spróbować ponownie.",
           "save_failed": "Nie udało się zapisać domyślnego repozytorium zespołu. Prosimy spróbować ponownie."
         }
+      },
+      "state_automation": {
+        "title": "Automatyzacja stanów",
+        "description_on": "Elementy pracy zmieniają stan, gdy zmienia się ich gałąź lub pull request w GitHub. Stan ustawiony ręcznie nigdy nie jest cofany, a elementy ukończone lub anulowane pozostają bez zmian.",
+        "description_off": "Wyłączona. Pull requesty nadal są łączone z elementami pracy, ale stany się nie zmieniają.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Gałąź połączona",
+            "description": "Gałąź zostaje utworzona lub połączona z poziomu elementu pracy."
+          },
+          "ready_for_review": {
+            "name": "PR gotowy do przeglądu",
+            "description": "Pull request zostaje otwarty lub wersja robocza zostaje oznaczona jako gotowa."
+          },
+          "changes_requested": {
+            "name": "Zażądano zmian",
+            "description": "Recenzent prosi o zmiany. Recenzja zostaje skopiowana do elementu pracy jako komentarz."
+          },
+          "approved": {
+            "name": "PR zatwierdzony",
+            "description": "Recenzent zatwierdza pull request."
+          },
+          "merged": {
+            "name": "PR scalony",
+            "description": "Pull request zostaje scalony z gałęzią docelową."
+          }
+        },
+        "do_nothing": "Bez zmian",
+        "picker_label": "Stan dla: {trigger}",
+        "merge_rule": {
+          "label": "Po scaleniu PR przenoszone są",
+          "all_linked": "Wszystkie połączone elementy pracy",
+          "closes_only": "Tylko elementy wskazane przez Closes",
+          "closes_only_description": "Elementy wskazane w tytule lub opisie PR przez Closes, Fixes lub Resolves."
+        },
+        "target_branch": {
+          "label": "Gałąź docelowa",
+          "placeholder": "Domyślna gałąź repozytorium",
+          "hint": "Puste pole oznacza domyślną gałąź każdego repozytorium. Scalenia do innych gałęzi dodają tylko komentarz."
+        },
+        "toasts": {
+          "saved": "Zapisano automatyzację.",
+          "enabled": "Włączono automatyzację stanów.",
+          "disabled": "Wyłączono automatyzację stanów."
+        },
+        "errors": {
+          "branch_whitespace": "Nazwy gałęzi nie mogą zawierać spacji.",
+          "branch_dots": "Nazwy gałęzi nie mogą zawierać „..”.",
+          "branch_too_long": "Maksymalnie 255 znaków.",
+          "load_failed": "Nie udało się wczytać ustawień automatyzacji.",
+          "save_failed": "Nie udało się zapisać. Spróbuj ponownie."
+        }
       }
     },
     "empty_state": {

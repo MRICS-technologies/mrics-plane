@@ -369,6 +369,58 @@
           "load_failed": "Predvolené repozitáre tímov sa nepodarilo načítať. Skúste to znova.",
           "save_failed": "Predvolený repozitár tímu sa nepodarilo uložiť. Skúste to znova."
         }
+      },
+      "state_automation": {
+        "title": "Automatizácia stavov",
+        "description_on": "Pracovné položky menia stav, keď sa posunie ich vetva alebo pull request na GitHube. Ručne nastavený stav sa nikdy nevracia a dokončené alebo zrušené položky zostávajú bez zmeny.",
+        "description_off": "Vypnuté. Pull requesty sa naďalej prepájajú s pracovnými položkami, ale stavy sa nemenia.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Vetva prepojená",
+            "description": "Z pracovnej položky sa vytvorí alebo prepojí vetva."
+          },
+          "ready_for_review": {
+            "name": "PR pripravený na kontrolu",
+            "description": "Otvorí sa pull request alebo sa koncept označí ako pripravený."
+          },
+          "changes_requested": {
+            "name": "Vyžiadané zmeny",
+            "description": "Recenzent požiada o zmeny. Recenzia sa skopíruje do pracovnej položky ako komentár."
+          },
+          "approved": {
+            "name": "PR schválený",
+            "description": "Recenzent schváli pull request."
+          },
+          "merged": {
+            "name": "PR zlúčený",
+            "description": "Pull request sa zlúči do cieľovej vetvy."
+          }
+        },
+        "do_nothing": "Nerobiť nič",
+        "picker_label": "Stav – {trigger}",
+        "merge_rule": {
+          "label": "Po zlúčení PR presunúť",
+          "all_linked": "Všetky prepojené pracovné položky",
+          "closes_only": "Len položky uvedené s Closes",
+          "closes_only_description": "Položky uvedené v názve alebo popise PR s Closes, Fixes alebo Resolves."
+        },
+        "target_branch": {
+          "label": "Cieľová vetva",
+          "placeholder": "Predvolená vetva repozitára",
+          "hint": "Nechajte prázdne, ak chcete použiť predvolenú vetvu každého repozitára. Zlúčenia do iných vetiev len pridajú komentár."
+        },
+        "toasts": {
+          "saved": "Automatizácia uložená.",
+          "enabled": "Automatizácia stavov zapnutá.",
+          "disabled": "Automatizácia stavov vypnutá."
+        },
+        "errors": {
+          "branch_whitespace": "Názvy vetiev nesmú obsahovať medzery.",
+          "branch_dots": "Názvy vetiev nesmú obsahovať „..“.",
+          "branch_too_long": "Použite najviac 255 znakov.",
+          "load_failed": "Nastavenia automatizácie sa nepodarilo načítať.",
+          "save_failed": "Uloženie zlyhalo. Skúste to znova."
+        }
       }
     },
     "empty_state": {

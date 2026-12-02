@@ -369,6 +369,58 @@
           "load_failed": "Die Standard-Repositorys der Teams konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
           "save_failed": "Das Standard-Repository des Teams konnte nicht gespeichert werden. Bitte versuchen Sie es erneut."
         }
+      },
+      "state_automation": {
+        "title": "Status automatisieren",
+        "description_on": "Arbeitselemente wechseln den Status mit ihrem GitHub-Branch oder Pull Request. Ein von Hand gesetzter Status wird nie zurückgenommen, und erledigte oder abgebrochene Elemente bleiben, wo sie sind.",
+        "description_off": "Aus. Pull Requests werden weiterhin mit Arbeitselementen verknüpft, aber der Status ändert sich nicht.",
+        "triggers": {
+          "branch_linked": {
+            "name": "Branch verknüpft",
+            "description": "Ein Branch wird aus einem Arbeitselement erstellt oder damit verknüpft."
+          },
+          "ready_for_review": {
+            "name": "PR bereit zum Review",
+            "description": "Ein Pull Request wird geöffnet oder ein Entwurf als bereit markiert."
+          },
+          "changes_requested": {
+            "name": "Änderungen angefordert",
+            "description": "Ein Reviewer fordert Änderungen an. Das Review wird als Kommentar in das Arbeitselement übernommen."
+          },
+          "approved": {
+            "name": "PR genehmigt",
+            "description": "Ein Reviewer genehmigt den Pull Request."
+          },
+          "merged": {
+            "name": "PR gemergt",
+            "description": "Der Pull Request wird in den Ziel-Branch gemergt."
+          }
+        },
+        "do_nothing": "Nichts tun",
+        "picker_label": "Status für {trigger}",
+        "merge_rule": {
+          "label": "Beim Mergen eines PR verschieben",
+          "all_linked": "Alle verknüpften Arbeitselemente",
+          "closes_only": "Nur mit Closes genannte Elemente",
+          "closes_only_description": "Elemente, die im Titel oder in der Beschreibung des PR mit Closes, Fixes oder Resolves genannt werden."
+        },
+        "target_branch": {
+          "label": "Ziel-Branch",
+          "placeholder": "Standard-Branch des Repositorys",
+          "hint": "Leer lassen, um den Standard-Branch des jeweiligen Repositorys zu verwenden. Merges in andere Branches fügen nur einen Kommentar hinzu."
+        },
+        "toasts": {
+          "saved": "Automatisierung gespeichert.",
+          "enabled": "Statusautomatisierung an.",
+          "disabled": "Statusautomatisierung aus."
+        },
+        "errors": {
+          "branch_whitespace": "Branch-Namen dürfen keine Leerzeichen enthalten.",
+          "branch_dots": "Branch-Namen dürfen kein „..“ enthalten.",
+          "branch_too_long": "Höchstens 255 Zeichen verwenden.",
+          "load_failed": "Die Automatisierungseinstellungen konnten nicht geladen werden.",
+          "save_failed": "Speichern fehlgeschlagen. Bitte erneut versuchen."
+        }
       }
     },
     "empty_state": {

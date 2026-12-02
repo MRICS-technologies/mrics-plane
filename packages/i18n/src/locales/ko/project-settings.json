@@ -369,6 +369,58 @@
           "load_failed": "팀 기본 레포지토리를 불러올 수 없습니다. 다시 시도해 주세요.",
           "save_failed": "팀 기본 레포지토리를 저장할 수 없습니다. 다시 시도해 주세요."
         }
+      },
+      "state_automation": {
+        "title": "상태 자동화",
+        "description_on": "GitHub 브랜치나 풀 리퀘스트가 진행되면 작업 항목의 상태가 바뀝니다. 사람이 직접 설정한 상태는 되돌리지 않으며, 완료되거나 취소된 항목은 그대로 둡니다.",
+        "description_off": "꺼져 있습니다. 풀 리퀘스트는 계속 작업 항목에 연결되지만 상태는 바뀌지 않습니다.",
+        "triggers": {
+          "branch_linked": {
+            "name": "브랜치 연결됨",
+            "description": "작업 항목에서 브랜치를 만들거나 연결합니다."
+          },
+          "ready_for_review": {
+            "name": "PR 리뷰 준비됨",
+            "description": "풀 리퀘스트가 열리거나 초안이 준비됨으로 표시됩니다."
+          },
+          "changes_requested": {
+            "name": "변경 요청됨",
+            "description": "리뷰어가 변경을 요청합니다. 리뷰는 작업 항목에 댓글로 복사됩니다."
+          },
+          "approved": {
+            "name": "PR 승인됨",
+            "description": "리뷰어가 풀 리퀘스트를 승인합니다."
+          },
+          "merged": {
+            "name": "PR 병합됨",
+            "description": "풀 리퀘스트가 대상 브랜치에 병합됩니다."
+          }
+        },
+        "do_nothing": "아무것도 안 함",
+        "picker_label": "{trigger} 상태",
+        "merge_rule": {
+          "label": "PR 병합 시 이동할 항목",
+          "all_linked": "연결된 모든 작업 항목",
+          "closes_only": "Closes로 지정한 항목만",
+          "closes_only_description": "PR 제목이나 설명에서 Closes, Fixes 또는 Resolves로 지정한 항목입니다."
+        },
+        "target_branch": {
+          "label": "대상 브랜치",
+          "placeholder": "리포지토리 기본 브랜치",
+          "hint": "비워 두면 각 리포지토리의 기본 브랜치를 사용합니다. 다른 브랜치로 병합하면 댓글만 추가됩니다."
+        },
+        "toasts": {
+          "saved": "자동화를 저장했습니다.",
+          "enabled": "상태 자동화를 켰습니다.",
+          "disabled": "상태 자동화를 껐습니다."
+        },
+        "errors": {
+          "branch_whitespace": "브랜치 이름에는 공백을 사용할 수 없습니다.",
+          "branch_dots": "브랜치 이름에는 \"..\" 문자열을 사용할 수 없습니다.",
+          "branch_too_long": "255자 이하로 입력하세요.",
+          "load_failed": "자동화 설정을 불러오지 못했습니다.",
+          "save_failed": "저장하지 못했습니다. 다시 시도하세요."
+        }
       }
     },
     "empty_state": {
