@@ -66,6 +66,13 @@ const getFieldErrors = (error: unknown): Record<string, string> | undefined => {
   );
 };
 
+/** The server's text for a failure that isn't a 400 (`{ error }` from Plane, `{ detail }` from DRF), if any. */
+const getServerMessage = (error: unknown): string | undefined => {
+  const data = (error as TApiError | undefined)?.data;
+  const message = data?.error ?? data?.detail;
+  return typeof message === "string" && message ? message : undefined;
+};
+
 /** Gives the focus back to a control its save disabled, unless the user has moved on. */
 const restoreFocus = (container: HTMLElement | null, selector: string) =>
   window.setTimeout(() => {
@@ -159,22 +166,24 @@ export const StateAutomation = observer(function StateAutomation(props: Props) {
       ) as Partial<Record<TField, string>>;
       if (inline.target_branch !== undefined) {
         const branch = String(patch.target_branch ?? "");
-        // The server's branch rules come back as one message; name the rule this value broke.
-        if (inline.target_branch.startsWith("Must be a branch name"))
-          inline.target_branch = t(getBranchErrorKey(branch) ?? `${I18N}.errors.branch_dots`);
-        else if (inline.target_branch.startsWith("Ensure this field has no more than"))
+        // The server's branch rules come back as one message; name the rule this value broke. Python counts more
+        // characters as whitespace than JS, so when no client rule catches the value, keep the server's text.
+        if (inline.target_branch.startsWith("Must be a branch name")) {
+          const errorKey = getBranchErrorKey(branch);
+          if (errorKey) inline.target_branch = t(errorKey);
+        } else if (inline.target_branch.startsWith("Ensure this field has no more than"))
           inline.target_branch = t(`${I18N}.errors.branch_too_long`);
       }
       if (Object.keys(inline).length > 0) setFieldErrors((current) => ({ ...current, ...inline }));
-      // Messages for keys with no field of their own (e.g. unknown keys) can only go in the toast.
-      const otherMessages = Object.entries(errors ?? {})
-        .filter(([field]) => !(field in inline))
-        .map(([, message]) => message);
-      setToast({
-        type: "error",
-        title: t(`${I18N}.errors.save_failed`),
-        message: otherMessages.length > 0 ? otherMessages.join(" ") : undefined,
-      });
+      // Messages for keys with no field of their own (e.g. unknown keys) can only go in the toast, and so can
+      // the text of any other failure (e.g. a 403 after losing the admin role).
+      const toastMessage = errors
+        ? Object.entries(errors)
+            .filter(([field]) => !(field in inline))
+            .map(([, message]) => message)
+            .join(" ")
+        : getServerMessage(error);
+      setToast({ type: "error", title: t(`${I18N}.errors.save_failed`), message: toastMessage || undefined });
       return false;
     } finally {
       setPending(fields, false);
