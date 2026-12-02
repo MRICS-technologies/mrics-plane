@@ -371,7 +371,7 @@
         }
       },
       "state_automation": {
-        "title": "Automatizza gli stati",
+        "title": "Automazione degli stati",
         "description_on": "Gli elementi di lavoro cambiano stato quando il loro branch o la loro pull request su GitHub avanza. Uno stato impostato a mano non viene mai annullato, e gli elementi completati o annullati restano dove sono.",
         "description_off": "Disattivata. Le pull request restano collegate agli elementi di lavoro, ma gli stati non cambiano.",
         "triggers": {
@@ -399,7 +399,7 @@
         "do_nothing": "Non fare nulla",
         "picker_label": "Stato per {trigger}",
         "merge_rule": {
-          "label": "Quando una PR viene unita, sposta",
+          "label": "Quando una PR viene unita, spostare",
           "all_linked": "Tutti gli elementi di lavoro collegati",
           "closes_only": "Solo gli elementi indicati con Closes",
           "closes_only_description": "Elementi indicati nel titolo o nella descrizione della PR con Closes, Fixes o Resolves."

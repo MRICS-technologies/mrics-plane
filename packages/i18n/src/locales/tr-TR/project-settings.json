@@ -371,7 +371,7 @@
         }
       },
       "state_automation": {
-        "title": "Durumları otomatikleştir",
+        "title": "Durum otomasyonu",
         "description_on": "İş öğeleri, GitHub dalları veya pull request'leri ilerledikçe durum değiştirir. Birinin elle ayarladığı bir durum asla geri alınmaz ve tamamlanmış ya da iptal edilmiş öğeler yerinde kalır.",
         "description_off": "Kapalı. Pull request'ler iş öğelerine bağlanmaya devam eder ancak durumlar değişmez.",
         "triggers": {
@@ -396,7 +396,7 @@
             "description": "Pull request hedef dala birleştirilir."
           }
         },
-        "do_nothing": "Hiçbir şey yapma",
+        "do_nothing": "İşlem yapılmasın",
         "picker_label": "{trigger} için durum",
         "merge_rule": {
           "label": "Bir PR birleştirildiğinde taşınacaklar",
