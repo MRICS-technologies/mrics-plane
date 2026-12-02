@@ -12,6 +12,8 @@ import type {
   TCreateMappingPayload,
   TGithubEnabledRepository,
   TGithubInstallation,
+  TGithubStateAutomation,
+  TGithubStateAutomationUpdate,
   TIssueGitLink,
   TProjectTeamRepository,
   TRepoProjectMapping,
@@ -26,6 +28,8 @@ export type {
   TCreateMappingPayload,
   TGithubEnabledRepository,
   TGithubInstallation,
+  TGithubStateAutomation,
+  TGithubStateAutomationUpdate,
   TIssueGitLink,
   TProjectTeamRepository,
   TRepoProjectMapping,
@@ -205,6 +209,28 @@ export class GithubSyncService extends APIService {
     return this.put(`/api/workspaces/${workspaceSlug}/projects/${projectId}/github/team-repositories/${teamId}/`, {
       mapping_id: mappingId,
     })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw { status: error?.response?.status, data: error?.response?.data } as TApiError;
+      });
+  }
+
+  /** The project's state automation, or the defaults the first save would store. */
+  async getStateAutomation(workspaceSlug: string, projectId: string): Promise<TGithubStateAutomation> {
+    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/github/state-automation/`)
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw { status: error?.response?.status, data: error?.response?.data } as TApiError;
+      });
+  }
+
+  /** Partial update: send only the changed keys. The first save creates the row from the defaults. */
+  async updateStateAutomation(
+    workspaceSlug: string,
+    projectId: string,
+    data: TGithubStateAutomationUpdate
+  ): Promise<TGithubStateAutomation> {
+    return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/github/state-automation/`, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw { status: error?.response?.status, data: error?.response?.data } as TApiError;

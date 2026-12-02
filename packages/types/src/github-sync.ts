@@ -85,6 +85,8 @@ export type TIssueGitLink = {
   state: "open" | "merged" | "closed" | "unknown";
   detected_via: string;
   github_repo: string;
+  /** Set on `kind: "pr"` links only. */
+  pr_number?: number | null;
 };
 
 export type TCreateBranchResponse = {
@@ -100,6 +102,28 @@ export type TWorkspaceGitHubInstallURLResponse = {
   install_url: string;
   expires_at: string;
 };
+
+/** Which items a merge moves: every branch-linked item, or only items named with Closes/Fixes/Resolves. */
+export type TGithubStateAutomationMergeRule = "all_linked" | "closes_only";
+
+/** A project's GitHub state automation. Before the first save, `id` and `updated_at` are null and the
+ * values are the defaults the first save would store. A null state id means "do nothing". */
+export type TGithubStateAutomation = {
+  id: string | null;
+  enabled: boolean;
+  branch_linked_state_id: string | null;
+  ready_for_review_state_id: string | null;
+  changes_requested_state_id: string | null;
+  approved_state_id: string | null;
+  merged_state_id: string | null;
+  merge_rule: TGithubStateAutomationMergeRule;
+  /** Blank means each repository's default branch. */
+  target_branch: string;
+  updated_at: string | null;
+};
+
+/** PATCH body: only the keys that changed. */
+export type TGithubStateAutomationUpdate = Partial<Omit<TGithubStateAutomation, "id" | "updated_at">>;
 
 export type TApiError = {
   status?: number;
