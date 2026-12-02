@@ -18,6 +18,7 @@ import {
   DuplicateOfOutline,
   EpicOutline,
   EstimateOutline,
+  Github,
   GridOutline,
   IntakeOutline,
   LabelsOutline,
@@ -668,6 +669,21 @@ const activityDetails: {
       </>
     ),
     icon: <GridOutline width={12} height={12} className="text-secondary" aria-hidden="true" />,
+  },
+  github: {
+    // The server's own English sentence, e.g. `GitHub automation skipped: the target state was deleted`.
+    message: (activity, showIssue) => (
+      <>
+        {activity.comment}
+        {showIssue && (
+          <>
+            {" "}
+            (<IssueLink activity={activity} />)
+          </>
+        )}
+      </>
+    ),
+    icon: <Github width={12} height={12} className="text-secondary" aria-hidden="true" />,
   },
   start_date: {
     message: (activity, showIssue) => {
