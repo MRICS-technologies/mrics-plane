@@ -524,7 +524,8 @@ class TestCreateBranchWithoutInstallation:
 
     def test_the_base_branch_is_missing(self, github, mapping):
         github.branches = {}
-        self._assert_refused(409, {"error": "Base branch 'dev' not found in acme/widgets"})
+        error = "Base branch 'dev' not found in acme/widgets, or the GitHub app has no access to this repository"
+        self._assert_refused(409, {"error": error})
 
 
 NEVER_CONNECTED = {"error": "No active GitHub installation for this workspace."}

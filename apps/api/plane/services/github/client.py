@@ -244,7 +244,10 @@ class GitHubClient:
     def create_branch(self, owner, repo, branch_name, base_branch):
         base_sha = self.get_branch_sha(owner, repo, base_branch)
         if not base_sha:
-            raise ValueError(f"Base branch '{base_branch}' not found in {owner}/{repo}")
+            raise ValueError(
+                f"Base branch '{base_branch}' not found in {owner}/{repo}, "
+                "or the GitHub app has no access to this repository"
+            )
 
         response = self._request(
             "POST",
