@@ -51,7 +51,11 @@ from plane.services.github.client import (
     GitHubInstallationUnavailable,
 )
 from plane.services.github.credentials import get_github_app_credentials
-from plane.services.github.installations import mapping_installations, soft_delete_installations
+from plane.services.github.installations import (
+    installation_error,
+    mapping_installations,
+    soft_delete_installations,
+)
 from plane.services.github.state_automation import (
     TARGET_FIELDS,
     automate_branch_link,
@@ -110,6 +114,22 @@ _INSTALLATION_ERRORS = {
 def _installation_unavailable_response(code, account):
     return Response(
         {"error": _INSTALLATION_ERRORS[code].format(account=account), "code": code}, status=status.HTTP_409_CONFLICT
+    )
+
+
+def _no_installation_response(slug):
+    """The answer for a workspace without an active installation: what became
+    of the one it had, or a 422 when it never had any."""
+    installation = (
+        GithubAppInstallation.all_objects.filter(workspace__slug=slug)
+        .order_by(F("deleted_at").desc(nulls_first=True), "-created_at")
+        .first()
+    )
+    error_code = installation_error(installation) if installation else None
+    if error_code:
+        return _installation_unavailable_response(error_code, installation.account_login)
+    return Response(
+        {"error": "No active GitHub installation for this workspace."}, status=status.HTTP_422_UNPROCESSABLE_ENTITY
     )
 
 
@@ -1263,6 +1283,8 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def post(self, request, slug):
         installation = self._get_installation(slug)
+        if not installation and isinstance(request.data, list):
+            return _no_installation_response(slug)
         if not installation:
             return Response(
                 {"error": "No active GitHub installation for this workspace."},
@@ -1322,6 +1344,8 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
                 repo.get("id"): repo
                 for repo in GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
             }
+        except GitHubInstallationUnavailable as e:
+            return _installation_unavailable_response(e.code, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},
@@ -1406,10 +1430,7 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
     def get(self, request, slug):
         installation = WorkspaceRepositoriesEndpoint._get_installation(slug)
         if not installation:
-            return Response(
-                {"error": "No active GitHub installation for this workspace."},
-                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            )
+            return _no_installation_response(slug)
 
         credentials = get_github_app_credentials()
         if not credentials:
@@ -1420,6 +1441,8 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
 
         try:
             repositories = GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
+        except GitHubInstallationUnavailable as e:
+            return _installation_unavailable_response(e.code, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},

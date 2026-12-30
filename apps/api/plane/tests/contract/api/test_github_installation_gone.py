@@ -23,7 +23,12 @@ from plane.db.models.integration.github_app import GithubAppInstallation, Github
 from plane.db.models.integration.github_sync import IssueGitLink, RepoProjectMapping
 from plane.services.github.client import GitHubClient, GitHubInstallationUnavailable
 from plane.services.github.installations import mapping_installations
-from plane.tests.contract.api.test_github_setup_flow import _FakeResponse, second_workspace  # noqa: F401
+from plane.tests.contract.api.test_github_setup_flow import (  # noqa: F401
+    _available_repos_url,
+    _FakeResponse,
+    _repositories_url,
+    second_workspace,
+)
 from plane.tests.contract.api.test_github_sync import (
     _configure_webhook_app,
     _create_branch_url,
@@ -362,3 +367,75 @@ class TestCreateBranchWithoutInstallation:
     def test_the_base_branch_is_missing(self, github, mapping):
         github.branches = {}
         self._assert_refused(409, {"error": "Base branch 'dev' not found in acme/widgets"})
+
+
+NEVER_CONNECTED = {"error": "No active GitHub installation for this workspace."}
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestRepositoryPickerWithoutInstallation:
+    @pytest.fixture(autouse=True, params=["available-repositories", "bulk-save"])
+    def _setup(self, request, session_client, webhook, workspace):
+        def call():
+            if request.param == "available-repositories":
+                return session_client.get(_available_repos_url(workspace.slug))
+            item = {"github_repository_id": REPOSITORY_ID, "full_name": "acme/widgets", "is_enabled": True}
+            return session_client.post(_repositories_url(workspace.slug), [item], format="json")
+
+        self.call = call
+
+    def _assert_refused(self, status_code, data):
+        response = self.call()
+        assert (response.status_code, response.data) == (status_code, data)
+
+    def test_never_connected(self, github):
+        self._assert_refused(422, NEVER_CONNECTED)
+
+    @pytest.mark.parametrize("action, data", [("deleted", NOT_INSTALLED), ("suspend", SUSPENDED)])
+    def test_uninstalled_or_suspended(self, github, webhook, installation, action, data):
+        webhook(action)
+        self._assert_refused(409, data)
+        assert github.minted == github.calls == []
+
+    def test_the_live_row_is_the_one_to_talk_about(self, webhook, installation, workspace):
+        webhook("suspend")
+        GithubAppInstallation.objects.create(
+            workspace=workspace, installation_id=1, account_login="former", is_active=False, deleted_at=timezone.now()
+        )
+        self._assert_refused(409, SUSPENDED)
+
+    def test_without_a_live_row_the_last_one_deleted_counts(self, webhook, installation, workspace):
+        GithubAppInstallation.objects.create(
+            workspace=workspace, installation_id=1, account_login="former", is_active=False, deleted_at=NOW
+        )
+        webhook("deleted")
+        self._assert_refused(409, NOT_INSTALLED)
+
+    @pytest.mark.parametrize(
+        "mint, data",
+        [
+            (_FakeResponse(404), NOT_INSTALLED),
+            (_FakeResponse(403, SUSPENDED_BODY), SUSPENDED),
+            (_FakeResponse(401), CREDENTIALS_REJECTED),
+        ],
+    )
+    def test_github_refuses_the_mint(self, github, installation, mint, data):
+        github.mint[INSTALLATION_ID] = mint
+        self._assert_refused(409, data)
+
+    def test_github_fails(self, github, installation):
+        github.mint[INSTALLATION_ID] = _FakeResponse(403, headers={"Retry-After": "60"})
+        self._assert_refused(502, {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."})
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+def test_enabling_a_single_repository_without_installation_is_unchanged(session_client, webhook, installation):
+    webhook("deleted")
+    response = session_client.post(
+        _repositories_url(installation.workspace.slug),
+        {"github_repository_id": REPOSITORY_ID, "full_name": "acme/widgets"},
+        format="json",
+    )
+    assert (response.status_code, response.data) == (422, NEVER_CONNECTED)
