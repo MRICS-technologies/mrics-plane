@@ -205,9 +205,11 @@ def soft_delete_installations(installations, *, include_git_links: bool = False)
         if not inst_ids:
             return {"installations": 0, "repositories": 0, "mappings": 0, "git_links": 0}
 
-        target_installations = GithubAppInstallation.objects.filter(id__in=inst_ids)
-        ws_ids = list(target_installations.values_list("workspace_id", flat=True))
-        external_installation_ids = list(target_installations.values_list("installation_id", flat=True))
+        # `rebind_repositories` holds this lock while it moves repositories and
+        # mappings to an installation: read them only when it is through.
+        rows = list(GithubAppInstallation.all_objects.select_for_update().filter(id__in=inst_ids).order_by("pk"))
+        ws_ids = [row.workspace_id for row in rows]
+        external_installation_ids = [row.installation_id for row in rows]
         repo_qs = GithubEnabledRepository.objects.filter(installation_id__in=inst_ids)
         repo_ids, repo_names = zip(*repo_qs.values_list("id", "full_name")) if repo_qs.exists() else ((), ())
 

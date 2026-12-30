@@ -934,6 +934,15 @@ class TestReinstall:
         assert not GithubEnabledRepository.objects.exists()
         assert not RepoProjectMapping.objects.exists()
 
+    def test_a_disconnect_waits_for_a_rebind_before_it_reads(self, installation, mapping):
+        with CaptureQueriesContext(connection) as queries:
+            soft_delete_installations([installation])
+        queries = [query["sql"] for query in queries]
+        lock = next(i for i, sql in enumerate(queries) if sql.endswith("FOR UPDATE"))
+        assert 'FROM "github_installations"' in queries[lock]
+        assert not [sql for sql in queries[:lock] if "repositories" in sql or "mappings" in sql]
+        assert [sql for sql in queries[lock:] if "repositories" in sql]
+
     def test_nothing_moves_to_an_installation_that_died_meanwhile(self, repository, mapping):
         new = self._reinstall(_github_repo(), list_fails=True)
         mark_uninstalled(new)
