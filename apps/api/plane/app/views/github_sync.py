@@ -1317,9 +1317,9 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def post(self, request, slug):
         installation = self._get_installation(slug)
-        if not installation and isinstance(request.data, list):
-            return _no_installation_response(slug)
         if not installation:
+            if isinstance(request.data, list):
+                return _no_installation_response(slug)
             return Response(
                 {"error": "No active GitHub installation for this workspace."},
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
