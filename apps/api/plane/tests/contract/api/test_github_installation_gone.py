@@ -69,7 +69,8 @@ SUSPENDED = {
 }
 NO_REPOSITORY_ACCESS = {
     "error": "The GitHub app is connected to acme-new but has no access to acme/widgets. "
-    "Give it access on GitHub, then open the repository list in Workspace settings → GitHub.",
+    "Give it access on GitHub, then open the repository list in Workspace settings → GitHub. "
+    "If the repository belongs to another account, remove it in Project settings → GitHub.",
     "code": "github_app_no_repository_access",
 }
 OUTDATED = {
@@ -483,6 +484,19 @@ class TestCreateBranchWithoutInstallation:
             github.mint[INSTALLATION_ID] = _FakeResponse(404)
         self._assert_refused(409, NO_REPOSITORY_ACCESS)
         assert GithubAppInstallation.objects.get().installation_id == NEW_INSTALLATION_ID
+
+    def test_the_active_installation_is_on_another_account(self, webhook, workspace, mapping):
+        webhook("deleted")
+        GithubAppInstallation.objects.create(
+            workspace=workspace, installation_id=NEW_INSTALLATION_ID, account_login="other-org"
+        )
+        error = NO_REPOSITORY_ACCESS["error"].replace("acme-new", "other-org")
+        self._assert_refused(409, {**NO_REPOSITORY_ACCESS, "error": error})
+
+        # `other-org` can never get access to it, removing it is what works.
+        url = _mappings_url(workspace.slug, mapping.project_id)
+        assert self.client.delete(f"{url}{mapping.id}/").status_code == 204
+        self._assert_refused(422, {"error": "No GitHub repository mapping configured for this project"})
 
     @pytest.mark.parametrize("reported_by", ["webhook", "github"])
     def test_a_legacy_mapping_has_to_be_attached_again(self, request, github, workspace, legacy_mapping, reported_by):

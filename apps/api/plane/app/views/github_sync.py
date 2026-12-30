@@ -117,7 +117,8 @@ _INSTALLATION_ERRORS = {
     ),
     GITHUB_APP_NO_REPOSITORY_ACCESS: (
         "The GitHub app is connected to {account} but has no access to {repo}. "
-        "Give it access on GitHub, then open the repository list in Workspace settings → GitHub."
+        "Give it access on GitHub, then open the repository list in Workspace settings → GitHub. "
+        "If the repository belongs to another account, remove it in Project settings → GitHub."
     ),
     GITHUB_REPOSITORY_OUTDATED: (
         "{repo} is attached through an earlier installation of the GitHub app. "
