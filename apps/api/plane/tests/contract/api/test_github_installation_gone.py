@@ -256,6 +256,14 @@ class TestGitHubClientInstallationUnavailable:
         # Callers that only know about requests errors keep working.
         assert isinstance(refusal.value, requests.HTTPError)
 
+    def test_a_rejected_app_jwt_is_not_used_again(self, github):
+        cache.set(f"github:app_jwt:{APP_ID}", "jwt-of-the-old-key", 480)
+        github.mint[INSTALLATION_ID] = _FakeResponse(401)
+        with patch.object(GitHubClient, "_app_jwt", REAL_APP_JWT), pytest.raises(GitHubInstallationUnavailable):
+            self._client().get_installation_token()
+        assert github.minted == [INSTALLATION_ID]
+        assert cache.get(f"github:app_jwt:{APP_ID}") is None
+
     @pytest.mark.parametrize("app_id", [APP_ID, "Iv1.client"])
     def test_an_app_configured_by_either_id_is_ours(self, github, app_id):
         github.mint[INSTALLATION_ID] = _FakeResponse(404)

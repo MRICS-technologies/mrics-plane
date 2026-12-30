@@ -183,6 +183,8 @@ class GitHubClient:
             timeout=10,
         )
         if response.status_code == 401:
+            # Signed with the old key: a corrected one has to work at once.
+            cache.delete(_app_jwt_cache_key(self.app_id))
             raise GitHubInstallationUnavailable(GITHUB_APP_CREDENTIALS_REJECTED, response)
         if response.status_code == 404:
             code = GITHUB_APP_NOT_INSTALLED if self._knows_our_app() else GITHUB_APP_CREDENTIALS_REJECTED
