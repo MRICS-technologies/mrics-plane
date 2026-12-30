@@ -12,7 +12,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { EmptyStateCompact } from "@plane/blocks/empty-state";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
-import { GITHUB_AVAILABLE_REPOSITORIES_KEY, GITHUB_REPOSITORIES_KEY } from "@plane/constants";
+import { GITHUB_AVAILABLE_REPOSITORIES_KEY, GITHUB_INSTALLATION_KEY, GITHUB_REPOSITORIES_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import type { TApiError, TAvailableGithubRepository, TGithubEnabledRepository } from "@plane/types";
 // components
@@ -46,6 +46,12 @@ export function RepositoriesPanel(props: Props) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
 
+  /** The API has just marked the installation as uninstalled: the panel above has to offer Connect. */
+  const refreshInstallationIfGone = (error: unknown) => {
+    if ((error as TApiError | undefined)?.data?.code === "github_app_not_installed")
+      mutate(GITHUB_INSTALLATION_KEY(workspaceSlug));
+  };
+
   const {
     data: availableRepositories,
     error: availableError,
@@ -53,7 +59,8 @@ export function RepositoriesPanel(props: Props) {
     mutate: mutateAvailable,
   } = useSWR(
     hasInstallation ? GITHUB_AVAILABLE_REPOSITORIES_KEY(workspaceSlug) : null,
-    hasInstallation ? () => githubSyncService.getAvailableRepositories(workspaceSlug) : null
+    hasInstallation ? () => githubSyncService.getAvailableRepositories(workspaceSlug) : null,
+    { onError: refreshInstallationIfGone }
   );
 
   const { data: enabledRepositories, mutate: mutateEnabled } = useSWR(
@@ -76,7 +83,7 @@ export function RepositoriesPanel(props: Props) {
     return mergedRepositories.filter((repository) => repository.full_name.toLowerCase().includes(query));
   }, [mergedRepositories, search]);
 
-  const hasPendingChanges = Object.keys(pendingChanges).length > 0;
+  const hasPendingChanges = hasInstallation && Object.keys(pendingChanges).length > 0;
 
   const handleRetry = async () => {
     setIsRetrying(true);
@@ -136,6 +143,7 @@ export function RepositoriesPanel(props: Props) {
         });
       }
     } catch (error) {
+      refreshInstallationIfGone(error);
       // D6: surface the server's per-item message (e.g. "Remove the project
       // mapping before disabling this repository.") instead of the generic
       // "save failed" toast, especially for the common single-item case where
