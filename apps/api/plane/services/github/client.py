@@ -41,6 +41,30 @@ def _installation_token_cache_key(installation_id):
     return f"github:installation_token:{installation_id}"
 
 
+GITHUB_APP_NOT_INSTALLED = "github_app_not_installed"
+GITHUB_APP_SUSPENDED = "github_app_suspended"
+GITHUB_APP_CREDENTIALS_REJECTED = "github_app_credentials_rejected"
+
+_MINT_REFUSALS = {
+    401: GITHUB_APP_CREDENTIALS_REJECTED,
+    403: GITHUB_APP_SUSPENDED,
+    404: GITHUB_APP_NOT_INSTALLED,
+}
+
+
+class GitHubInstallationUnavailable(requests.HTTPError):
+    """GitHub refuses to act for this installation, `code` says why. Trying
+    again does not help until somebody changes something on GitHub."""
+
+    def __init__(self, code, response):
+        super().__init__(f"{code} ({response.status_code})", response=response)
+        self.code = code
+
+
+def _is_rate_limited(response):
+    return "Retry-After" in response.headers or response.headers.get("X-RateLimit-Remaining") == "0"
+
+
 class GitHubClient:
     """Thin wrapper around the GitHub App / REST API used for branch automation."""
 
@@ -146,6 +170,10 @@ class GitHubClient:
             headers=self._app_headers(),
             timeout=10,
         )
+        code = _MINT_REFUSALS.get(response.status_code)
+        # A rate limit is a 403 as well, but says nothing about the installation.
+        if code and not (response.status_code == 403 and _is_rate_limited(response)):
+            raise GitHubInstallationUnavailable(code, response)
         response.raise_for_status()
         token = response.json()["token"]
         cache.set(cache_key, token, INSTALLATION_TOKEN_CACHE_TTL)
@@ -165,6 +193,10 @@ class GitHubClient:
         if response.status_code == 401:
             cache.delete(_installation_token_cache_key(self.installation_id))
             response = requests.request(method, url, headers=self._headers(), **kwargs)
+        # A token minted before the suspension stays in the cache, so the
+        # refusal shows up here instead of at the mint.
+        if response.status_code == 403 and "suspended" in response.text.lower():
+            raise GitHubInstallationUnavailable(GITHUB_APP_SUSPENDED, response)
         return response
 
     def list_installation_repositories(self):
