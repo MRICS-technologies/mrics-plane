@@ -328,6 +328,8 @@
         "attach_repository": "Repository koppelen",
         "remove_aria_label": "{repo} verwijderen",
         "set_default": "Als standaard instellen",
+        "disconnected": "Verbinding verbroken",
+        "disconnected_hint": "De GitHub App is niet actief voor deze repository. Controleer dit in Werkruimte-instellingen → GitHub.",
         "empty": {
           "title": "Geen repository gekoppeld",
           "description_ready": "Koppel een van je ingeschakelde GitHub-repositories om pull requests te koppelen en branches aan te maken vanuit werkitems.",
