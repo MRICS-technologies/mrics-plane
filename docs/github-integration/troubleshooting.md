@@ -88,9 +88,8 @@ connecting again does not bring them back.
 ## "Something went wrong" in the repository picker
 
 If the app is uninstalled or suspended, or GitHub rejects the app's credentials,
-the text below the title says so. Otherwise it is usually an orphaned
-installation (the app was reconfigured but the workspace was not reconnected).
-Reconnect the workspace; the picker refreshes from GitHub.
+the text below the title says so. Otherwise GitHub is unreachable or
+rate-limited, or the app is not configured: retry, then check the API logs.
 
 ## Branch creation errors
 
