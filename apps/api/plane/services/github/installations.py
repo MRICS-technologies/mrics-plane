@@ -60,6 +60,20 @@ def mapping_installations(mappings) -> dict:
     return result
 
 
+def mark_uninstalled(installation) -> None:
+    """The app is gone on GitHub: soft-delete the installation row, if it is
+    still live, and nothing else.
+
+    Soft-delete (not just is_active=False) so the unique installation_id claim
+    is freed (see N6/I3). The enabled repos and the mappings on them stay live
+    (D3), for `rebind_repositories` to pick up after a reinstall.
+    """
+    now = timezone.now()
+    GithubAppInstallation.objects.filter(pk=installation.pk).update(
+        is_active=False, suspended_at=installation.suspended_at or now, deleted_at=now, updated_at=now
+    )
+
+
 def soft_delete_installations(installations, *, include_git_links: bool = False) -> dict:
     """Soft-delete `installations` plus their enabled repos and project
     mappings (and, if `include_git_links`, their issue git links). The team

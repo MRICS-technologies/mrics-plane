@@ -439,3 +439,63 @@ def test_enabling_a_single_repository_without_installation_is_unchanged(session_
         format="json",
     )
     assert (response.status_code, response.data) == (422, NEVER_CONNECTED)
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestGitHubsAnswerUpdatesTheInstallation:
+    """GitHub never retries a delivery: its 404 stands in for a lost `deleted`."""
+
+    @pytest.fixture(autouse=True, params=["create-branch", "available-repositories", "bulk-save"])
+    def _setup(self, request, session_client, webhook, workspace, project, issue, mapping):
+        def call():
+            if request.param == "create-branch":
+                url = _create_branch_url(workspace.slug, project.id, issue.id)
+                return session_client.post(url, {"branch_name": "feature/tp-1"}, format="json")
+            if request.param == "available-repositories":
+                return session_client.get(_available_repos_url(workspace.slug))
+            item = {"github_repository_id": REPOSITORY_ID, "full_name": "acme/widgets", "is_enabled": True}
+            return session_client.post(_repositories_url(workspace.slug), [item], format="json")
+
+        self.call = call
+
+    @pytest.mark.parametrize("cached_token", [False, True])
+    def test_not_installed_deletes_the_installation_row_only(
+        self, github, webhook, installation, repository, mapping, cached_token
+    ):
+        if cached_token:
+            _cache_token()
+            github.api = [_FakeResponse(401)]
+        github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        assert self.call().data == NOT_INSTALLED
+
+        assert not GithubAppInstallation.objects.exists()
+        installation = GithubAppInstallation.all_objects.get()
+        assert installation.is_active is False
+        assert installation.suspended_at and installation.deleted_at
+        assert GithubEnabledRepository.objects.get() == repository
+        assert RepoProjectMapping.objects.get() == mapping
+
+        # From here on nobody asks GitHub, and a late delivery changes nothing.
+        github.minted.clear()
+        assert self.call().data == NOT_INSTALLED
+        assert github.minted == []
+        webhook("deleted")
+        assert GithubAppInstallation.all_objects.get().deleted_at == installation.deleted_at
+
+    @pytest.mark.parametrize(
+        "mint",
+        [
+            _FakeResponse(403, SUSPENDED_BODY),
+            _FakeResponse(403, headers={"Retry-After": "60"}),
+            _FakeResponse(401),
+            _FakeResponse(500),
+        ],
+        ids=["suspended", "rate-limit", "credentials", "500"],
+    )
+    def test_any_other_refusal_leaves_the_row_alone(self, github, installation, mint):
+        github.mint[INSTALLATION_ID] = mint
+        assert self.call().status_code in (409, 502)
+        row = GithubAppInstallation.objects.get()
+        assert (row.is_active, row.suspended_at) == (True, None)
+        assert row.updated_at == installation.updated_at

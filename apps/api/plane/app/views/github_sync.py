@@ -54,6 +54,7 @@ from plane.services.github.credentials import get_github_app_credentials
 from plane.services.github.installations import (
     installation_error,
     mapping_installations,
+    mark_uninstalled,
     soft_delete_installations,
 )
 from plane.services.github.state_automation import (
@@ -115,6 +116,14 @@ def _installation_unavailable_response(code, account):
     return Response(
         {"error": _INSTALLATION_ERRORS[code].format(account=account), "code": code}, status=status.HTTP_409_CONFLICT
     )
+
+
+def _github_refusal_response(error, installation, account):
+    """GitHub itself refused. "Not installed" is as good as the uninstall
+    webhook, which GitHub never sends twice."""
+    if installation and error.code == GITHUB_APP_NOT_INSTALLED:
+        mark_uninstalled(installation)
+    return _installation_unavailable_response(error.code, account)
 
 
 def _no_installation_response(slug):
@@ -478,7 +487,7 @@ class IssueCreateBranchEndpoint(BaseAPIView):
         except NotImplementedError:
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
         except GitHubInstallationUnavailable as e:
-            return _installation_unavailable_response(e.code, account)
+            return _github_refusal_response(e, installation, account)
         except requests.RequestException:
             logger.warning("GitHub failed to create or look up a branch in %s", mapping.github_repo, exc_info=True)
             return Response(
@@ -655,18 +664,7 @@ class GitHubWebhookView(BaseAPIView):
             return
 
         if action == "deleted":
-            # Soft-delete (not just is_active=False) so the unique
-            # installation_id claim is freed -- otherwise a reinstall of the
-            # same account can never attach a fresh row (see N6/I3). A raw
-            # queryset update avoids SoftDeleteModel's Celery cascade, which
-            # would recursively wipe enabled repos -> project mappings -> git
-            # links (D3).
-            GithubAppInstallation.all_objects.filter(pk=installation.pk).update(
-                is_active=False,
-                suspended_at=installation.suspended_at or timezone.now(),
-                deleted_at=timezone.now(),
-                updated_at=timezone.now(),
-            )
+            mark_uninstalled(installation)
         elif action in _SUSPEND_ACTIONS:
             installation.is_active = False
             installation.suspended_at = timezone.now()
@@ -1345,7 +1343,7 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
                 for repo in GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
             }
         except GitHubInstallationUnavailable as e:
-            return _installation_unavailable_response(e.code, installation.account_login)
+            return _github_refusal_response(e, installation, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},
@@ -1442,7 +1440,7 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
         try:
             repositories = GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
         except GitHubInstallationUnavailable as e:
-            return _installation_unavailable_response(e.code, installation.account_login)
+            return _github_refusal_response(e, installation, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},
