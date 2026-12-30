@@ -132,7 +132,12 @@ class GitHubClient:
     def _knows_our_app(self):
         """`GET /app` -- whether the API answers for our app at all. With a
         wrong API base URL or app id everything is a 404."""
-        response = requests.get(f"{self.github_base_url}/app", headers=self._app_headers(), timeout=10)
+        # With an http:// base URL GitHub redirects: the token POST turns into a
+        # GET and answers 404. Followed here, the redirect would answer 200 and
+        # a healthy installation would count as uninstalled.
+        response = requests.get(
+            f"{self.github_base_url}/app", headers=self._app_headers(), timeout=10, allow_redirects=False
+        )
         if response.status_code != 200:
             return False
         try:

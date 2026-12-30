@@ -108,6 +108,7 @@ class FakeGitHub:
     def get(self, url, **kwargs):
         if url.endswith("/app"):
             assert url == "https://api.github.com/app"
+            assert kwargs.get("allow_redirects") is False
             if isinstance(self.app, Exception):
                 raise self.app
             return self.app
@@ -681,8 +682,14 @@ class TestGitHubsAnswerUpdatesTheInstallation:
 
     @pytest.mark.parametrize(
         "app",
-        [_FakeResponse(404), _FakeResponse(200, {"id": 1}), _FakeResponse(200, [{"id": int(APP_ID)}]), _web_page()],
-        ids=["404", "another-app", "no-object", "web-page"],
+        [
+            _FakeResponse(404),
+            _FakeResponse(301, headers={"Location": "https://api.github.com/app"}),
+            _FakeResponse(200, {"id": 1}),
+            _FakeResponse(200, [{"id": int(APP_ID)}]),
+            _web_page(),
+        ],
+        ids=["404", "redirect", "another-app", "no-object", "web-page"],
     )
     def test_a_404_from_a_wrong_api_base_url_leaves_the_row_alone(self, github, installation, app):
         github.mint[INSTALLATION_ID] = _FakeResponse(404)
