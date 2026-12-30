@@ -156,6 +156,9 @@ class GitHubClient:
         )
         if response.status_code == 404:
             return None
+        if response.status_code == 401:
+            # Signed with the old key, as in `get_installation_token`.
+            cache.delete(_app_jwt_cache_key(self.app_id))
         response.raise_for_status()
         return response.json()
 

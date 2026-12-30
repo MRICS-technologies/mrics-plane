@@ -94,6 +94,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.app = _FakeResponse(200, {"id": int(APP_ID), "client_id": "Iv1.client"})  # `GET /app`
+        self.installation = _FakeResponse(200, _fake_installation_payload(APP_ID))
         self.mint = {}  # installation id -> response to its token request
         self.minted = []  # installation ids a token was requested for
         self.api = []  # responses given before the normal ones, in order
@@ -114,7 +115,7 @@ class FakeGitHub:
                 raise self.app
             return self.app
         assert re.search(r"/app/installations/\d+$", url)
-        return _FakeResponse(200, _fake_installation_payload(APP_ID))
+        return self.installation
 
     def request(self, method, url, json=None, **kwargs):
         path = url.removeprefix("https://api.github.com")
@@ -266,6 +267,13 @@ class TestGitHubClientInstallationUnavailable:
         with patch.object(GitHubClient, "_app_jwt", REAL_APP_JWT), pytest.raises(GitHubInstallationUnavailable):
             self._client().get_installation_token()
         assert github.minted == [INSTALLATION_ID]
+        assert cache.get(f"github:app_jwt:{APP_ID}") is None
+
+    def test_an_app_jwt_rejected_in_the_setup_callback_is_not_used_again(self, github):
+        cache.set(f"github:app_jwt:{APP_ID}", "jwt-of-the-old-key", 480)
+        github.installation = _FakeResponse(401)
+        with patch.object(GitHubClient, "_app_jwt", REAL_APP_JWT), pytest.raises(requests.HTTPError):
+            self._client().get_installation(INSTALLATION_ID)
         assert cache.get(f"github:app_jwt:{APP_ID}") is None
 
     @pytest.mark.parametrize("app_id", [APP_ID, "Iv1.client"])
