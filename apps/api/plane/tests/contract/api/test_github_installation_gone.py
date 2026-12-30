@@ -472,7 +472,9 @@ class TestCreateBranchWithoutInstallation:
         )
 
     @pytest.mark.parametrize("reported_by", ["webhook", "github"])
-    def test_the_active_installation_has_no_access(self, github, webhook, workspace, installation, mapping, reported_by):
+    def test_the_active_installation_has_no_access(
+        self, github, webhook, workspace, installation, mapping, reported_by
+    ):
         self._replacement(workspace)
         if reported_by == "webhook":
             webhook("deleted")
@@ -782,7 +784,8 @@ class TestReinstall:
     def _connection(mapping):
         """(repository id, installation id by the row, by the copy, error code)"""
         mapping = RepoProjectMapping.objects.get(pk=mapping.pk)
-        installation, code = mapping_installations([mapping])[mapping.id]
+        _, code = mapping_installations([mapping])[mapping.id]
+        installation = mapping.repository.installation
         return mapping.repository_id, installation.installation_id, mapping.github_installation_id, code
 
     def test_repository_and_mapping_move_to_the_new_installation(self, project, issue, repository, mapping):
