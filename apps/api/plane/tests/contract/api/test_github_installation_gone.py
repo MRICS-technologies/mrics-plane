@@ -16,15 +16,25 @@ from unittest.mock import patch
 import pytest
 import requests
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from plane.db.models import Issue, Project, ProjectMember
+from plane.db.models import Issue, Project, ProjectMember, ProjectTeam, Team
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
-from plane.db.models.integration.github_sync import IssueGitLink, RepoProjectMapping
+from plane.db.models.integration.github_sync import IssueGitLink, ProjectTeamRepository, RepoProjectMapping
+from plane.services.github import setup_state
 from plane.services.github.client import GitHubClient, GitHubInstallationUnavailable
-from plane.services.github.installations import mapping_installations
+from plane.services.github.installations import (
+    mapping_installations,
+    mark_uninstalled,
+    rebind_repositories,
+    soft_delete_installations,
+)
 from plane.tests.contract.api.test_github_setup_flow import (  # noqa: F401
+    SETUP_CALLBACK_URL,
     _available_repos_url,
+    _fake_installation_payload,
     _FakeResponse,
     _repositories_url,
     second_workspace,
@@ -36,6 +46,7 @@ from plane.tests.contract.api.test_github_sync import (
 )
 
 INSTALLATION_ID = 92001
+NEW_INSTALLATION_ID = 92002
 REPOSITORY_ID = 93001
 SUSPENDED_BODY = {"message": "This installation has been suspended"}
 
@@ -71,6 +82,10 @@ class FakeGitHub:
         self.minted.append(installation_id)
         return self.mint.get(installation_id) or _FakeResponse(201, {"token": f"token-{installation_id}"})
 
+    def get(self, url, **kwargs):
+        assert re.search(r"/app/installations/\d+$", url)
+        return _FakeResponse(200, _fake_installation_payload("123456"))
+
     def request(self, method, url, json=None, **kwargs):
         path = url.removeprefix("https://api.github.com")
         self.calls.append((method, path))
@@ -94,6 +109,7 @@ def github():
     with (
         patch.object(GitHubClient, "_app_jwt", return_value="fake-jwt"),
         patch("plane.services.github.client.requests.post", side_effect=fake.post),
+        patch("plane.services.github.client.requests.get", side_effect=fake.get),
         patch("plane.services.github.client.requests.request", side_effect=fake.request),
     ):
         yield fake
@@ -159,7 +175,9 @@ def webhook(db, api_client):
 
     def send(action, installation_id=INSTALLATION_ID):
         payload = {"action": action, "installation": {"id": installation_id}}
-        response = _post_signed_webhook_event(api_client, payload, secret, f"{action}-{installation_id}", "installation")
+        response = _post_signed_webhook_event(
+            api_client, payload, secret, f"{action}-{installation_id}", "installation"
+        )
         assert response.status_code == 200
 
     return send
@@ -499,3 +517,207 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         row = GithubAppInstallation.objects.get()
         assert (row.is_active, row.suspended_at) == (True, None)
         assert row.updated_at == installation.updated_at
+
+
+def _github_repo(repository_id=REPOSITORY_ID, full_name="acme/widgets"):
+    return {
+        "id": repository_id,
+        "full_name": full_name,
+        "private": True,
+        "default_branch": "main",
+        "html_url": f"https://github.com/{full_name}",
+    }
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestReinstall:
+    @pytest.fixture(autouse=True)
+    def _setup(self, github, session_client, webhook, workspace, create_user):
+        self.github = github
+        self.client = session_client
+        self.webhook = webhook
+        self.workspace = workspace
+        self.user = create_user
+
+    def _reinstall(self, *repositories, list_fails=False):
+        """Uninstall and install again, both the way GitHub reports them."""
+        self.webhook("deleted")
+        self.github.repositories = list(repositories)
+        self.github.mint = {NEW_INSTALLATION_ID: _FakeResponse(500)} if list_fails else {}
+        state = setup_state.issue("install", workspace_id=str(self.workspace.id), user_id=str(self.user.id))
+        response = self.client.get(SETUP_CALLBACK_URL, {"installation_id": NEW_INSTALLATION_ID, "state": state})
+        assert response.status_code == 302
+        assert response["Location"].endswith(f"/{self.workspace.slug}/settings/github/?github=connected")
+        self.github.mint = {}
+        self.github.minted.clear()
+        cache.clear()
+        return GithubAppInstallation.objects.get(workspace=self.workspace)
+
+    def _open_picker(self):
+        response = self.client.get(_available_repos_url(self.workspace.slug))
+        assert response.status_code == 200
+        return {repo["full_name"]: repo["is_enabled"] for repo in response.data}
+
+    def _enable(self, repository_id=REPOSITORY_ID, full_name="acme/widgets"):
+        item = {"github_repository_id": repository_id, "full_name": full_name, "is_enabled": True}
+        response = self.client.post(_repositories_url(self.workspace.slug), [item], format="json")
+        assert response.status_code == 200
+        return GithubEnabledRepository.objects.get(pk=response.data[0]["id"])
+
+    @staticmethod
+    def _connection(mapping):
+        """(repository id, installation id by the row, by the copy, error code)"""
+        mapping = RepoProjectMapping.objects.get(pk=mapping.pk)
+        installation, code = mapping_installations([mapping])[mapping.id]
+        return mapping.repository_id, installation.installation_id, mapping.github_installation_id, code
+
+    def test_repository_and_mapping_move_to_the_new_installation(self, project, issue, repository, mapping):
+        team = Team.objects.create(name="Web", workspace=self.workspace)
+        ProjectTeam.objects.create(project=project, team=team)
+        ProjectTeamRepository.objects.create(project=project, team=team, mapping=mapping)
+
+        # Renamed on GitHub in the meantime: matched by id, not by name.
+        new = self._reinstall(_github_repo(full_name="acme/renamed"))
+
+        assert self._connection(mapping) == (repository.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+        repository.refresh_from_db()
+        assert repository.installation == new
+        assert (repository.full_name, repository.private, repository.default_branch, repository.html_url) == (
+            "acme/renamed",
+            True,
+            "main",
+            "https://github.com/acme/renamed",
+        )
+        # What the project set up stays as it was.
+        mapping.refresh_from_db()
+        assert (mapping.github_repo, mapping.base_branch, mapping.is_default) == ("acme/widgets", "dev", True)
+        assert ProjectTeamRepository.objects.get().mapping_id == mapping.id
+
+        response = self.client.post(
+            _create_branch_url(self.workspace.slug, project.id, issue.id), {"branch_name": "feature/tp-1"}
+        )
+        assert response.status_code == 201
+        assert self.github.minted == [NEW_INSTALLATION_ID]
+
+    def test_a_disabled_repository_stays_disabled(self, repository):
+        GithubEnabledRepository.objects.filter(pk=repository.pk).update(is_enabled=False)
+        new = self._reinstall(_github_repo())
+        repository.refresh_from_db()
+        assert (repository.installation, repository.is_enabled) == (new, False)
+
+    def test_a_repository_the_new_installation_cannot_see_stays_disconnected(self, project, installation, mapping):
+        private = GithubEnabledRepository.objects.create(
+            installation=installation, github_repository_id=2, full_name="acme/private"
+        )
+        private_mapping = _map(project, private, is_default=False)
+        self._reinstall(_github_repo())
+        assert self._connection(mapping)[-1] is None
+        assert self._connection(private_mapping) == (
+            private.id,
+            INSTALLATION_ID,
+            INSTALLATION_ID,
+            "github_app_not_installed",
+        )
+
+        # Granted later: opening the picker picks it up.
+        self.github.repositories.append(_github_repo(2, "acme/private"))
+        assert self._open_picker() == {"acme/widgets": True, "acme/private": True}
+        assert self._connection(private_mapping) == (private.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+
+    def test_the_picker_makes_up_for_a_failed_callback(self, repository, mapping):
+        self._reinstall(_github_repo(), list_fails=True)
+        assert self._connection(mapping)[-1] == "github_app_not_installed"
+
+        assert self._open_picker() == {"acme/widgets": True}
+        assert self._connection(mapping) == (repository.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+
+    def test_another_workspaces_rows_are_left_alone(self, repository, second_workspace):  # noqa: F811
+        def dead_row(owner_workspace, installation_id):
+            installation = GithubAppInstallation.objects.create(
+                workspace=owner_workspace,
+                installation_id=installation_id,
+                account_login="acme",
+                is_active=False,
+                deleted_at=NOW,
+            )
+            return GithubEnabledRepository.objects.create(
+                installation=installation, github_repository_id=REPOSITORY_ID, full_name="acme/widgets"
+            )
+
+        their_project = _project(second_workspace, second_workspace.owner)
+        theirs = dead_row(second_workspace, 1)
+        # Their project on a row of ours: must not get in through our new installation.
+        stray = _map(their_project, dead_row(self.workspace, 2))
+        self._reinstall(_github_repo())
+        self._open_picker()
+        assert GithubEnabledRepository.objects.get(pk=repository.pk).installation.installation_id == NEW_INSTALLATION_ID
+        assert GithubEnabledRepository.objects.get(pk=theirs.pk).installation.installation_id == 1
+        assert self._connection(stray) == (stray.repository_id, 2, 2, "github_app_not_installed")
+
+    def test_a_repository_enabled_again_takes_over_the_mappings(self, project, repository, mapping):
+        self._reinstall(_github_repo(), list_fails=True)
+        enabled_again = self._enable()
+
+        assert self._open_picker() == {"acme/widgets": True}
+        assert GithubEnabledRepository.objects.get() == enabled_again
+        assert GithubEnabledRepository.all_objects.get(pk=repository.pk).deleted_at
+        assert RepoProjectMapping.objects.get() == mapping
+        assert self._connection(mapping) == (enabled_again.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+
+    def test_a_project_with_both_mappings_loses_nothing(self, project, repository, mapping):
+        other = _map(_project(self.workspace, self.user, "OTHER"), repository)
+        self._reinstall(_github_repo(full_name="acme/renamed"), list_fails=True)
+        enabled_again = self._enable(full_name="acme/renamed")
+        attached_again = _map(project, enabled_again, is_default=False)
+
+        for _ in range(2):  # The second round finds the same leftovers.
+            self._open_picker()
+            assert self._connection(mapping) == (
+                repository.id,
+                INSTALLATION_ID,
+                INSTALLATION_ID,
+                "github_app_not_installed",
+            )
+            assert self._connection(attached_again)[-1] is None
+            assert self._connection(other) == (enabled_again.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+            assert GithubEnabledRepository.objects.filter(pk=repository.pk).exists()
+
+        # Removing the leftover mapping lets the old row go as well.
+        RepoProjectMapping.objects.filter(pk=mapping.pk).update(deleted_at=timezone.now())
+        self._open_picker()
+        assert GithubEnabledRepository.objects.get() == enabled_again
+
+    def test_the_newest_of_several_old_rows_moves(self, repository, mapping):
+        older_installation = GithubAppInstallation.objects.create(
+            workspace=self.workspace, installation_id=1, account_login="acme", is_active=False, deleted_at=NOW
+        )
+        older = GithubEnabledRepository.objects.create(
+            installation=older_installation, github_repository_id=REPOSITORY_ID, full_name="acme/widgets"
+        )
+        GithubEnabledRepository.objects.filter(pk=older.pk).update(created_at=NOW - timedelta(days=1))
+        older_mapping = _map(_project(self.workspace, self.user, "OLDER"), older)
+
+        self._reinstall(_github_repo())
+        assert GithubEnabledRepository.objects.get() == repository
+        for each in (mapping, older_mapping):
+            assert self._connection(each) == (repository.id, NEW_INSTALLATION_ID, NEW_INSTALLATION_ID, None)
+
+    def test_disconnected_rows_are_not_revived(self, installation, repository, mapping):
+        soft_delete_installations([installation])
+        self._reinstall(_github_repo())
+        assert self._open_picker() == {"acme/widgets": False}
+        assert not GithubEnabledRepository.objects.exists()
+        assert not RepoProjectMapping.objects.exists()
+
+    def test_nothing_moves_to_an_installation_that_died_meanwhile(self, repository, mapping):
+        new = self._reinstall(_github_repo(), list_fails=True)
+        mark_uninstalled(new)
+        rebind_repositories(new, [_github_repo()])
+        assert self._connection(mapping)[:2] == (repository.id, INSTALLATION_ID)
+
+    def test_no_lock_without_anything_to_move(self, mapping):
+        self._reinstall(_github_repo())
+        with CaptureQueriesContext(connection) as queries:
+            self._open_picker()
+        assert not [query for query in queries if "FOR UPDATE" in query["sql"]]

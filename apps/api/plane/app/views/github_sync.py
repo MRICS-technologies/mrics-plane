@@ -55,6 +55,7 @@ from plane.services.github.installations import (
     installation_error,
     mapping_installations,
     mark_uninstalled,
+    rebind_repositories,
     soft_delete_installations,
 )
 from plane.services.github.state_automation import (
@@ -1155,7 +1156,9 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
 
         web_url = base_host(request=request, is_app=True).rstrip("/")
         try:
-            self._upsert_installation(workspace, installation_id, installation_data, claim.get("issued_at"))
+            installation = self._upsert_installation(
+                workspace, installation_id, installation_data, claim.get("issued_at")
+            )
         except InstallationClaimedError:
             # D4: 409s must land on the settings page (which toasts
             # ?github=failed), not raw JSON.
@@ -1166,6 +1169,14 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
             # (uninstall the app on GitHub, then Connect again here).
             redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'stale'})}"
             return HttpResponseRedirect(redirect_url)
+
+        try:
+            client = GitHubClient.for_installation(installation_id)
+            rebind_repositories(installation, client.list_installation_repositories())
+        except Exception:
+            # The installation is connected all the same, and opening the
+            # repository picker rebinds again.
+            logger.warning("Could not rebind the repositories of installation %s", installation_id, exc_info=True)
 
         redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'connected'})}"
         return HttpResponseRedirect(redirect_url)
@@ -1452,6 +1463,7 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
+        rebind_repositories(installation, repositories)
         enabled_by_repo_id = {
             repo.github_repository_id: repo
             for repo in GithubEnabledRepository.objects.filter(installation=installation)

@@ -11,9 +11,10 @@ needed here. Every row is soft-deleted with a raw ``.update()`` instead.
 """
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
+from plane.db.models import Project
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
 from plane.db.models.integration.github_sync import IssueGitLink, ProjectTeamRepository, RepoProjectMapping
 from plane.services.github.client import GITHUB_APP_NOT_INSTALLED, GITHUB_APP_SUSPENDED
@@ -72,6 +73,81 @@ def mark_uninstalled(installation) -> None:
     GithubAppInstallation.objects.filter(pk=installation.pk).update(
         is_active=False, suspended_at=installation.suspended_at or now, deleted_at=now, updated_at=now
     )
+
+
+def rebind_repositories(installation, live_repositories) -> None:
+    """Take over what a former installation of the same workspace left behind.
+
+    A reinstall gets a new installation id from GitHub, so a new row, while the
+    enabled repos and their project mappings still hang on the dead one.
+    `live_repositories` is GitHub's list for `installation`: only what the new
+    installation can see is taken over, matched by GitHub repository id.
+
+    Legacy mappings are not rebound: without a repository row they carry no
+    GitHub repository id, and a name is not proof enough.
+    """
+    github_repos = {repo.get("id"): repo for repo in live_repositories}
+    mapped_elsewhere = RepoProjectMapping.objects.filter(repository=OuterRef("pk")).exclude(
+        workspace_id=installation.workspace_id
+    )
+    old_rows = GithubEnabledRepository.objects.filter(
+        # An installation row can change workspace (reconnect elsewhere), its
+        # mappings do not: they must not reach the new installation.
+        ~Exists(mapped_elsewhere),
+        installation__workspace_id=installation.workspace_id,
+        installation__deleted_at__isnull=False,
+        github_repository_id__in=github_repos,
+    ).order_by("-created_at")
+    # Nothing to do nearly always, so no lock for it. Only a project mapped to
+    # both the old and the new row (below) leaves something to look at again.
+    if not old_rows.exists():
+        return
+
+    with transaction.atomic():
+        installation = (
+            GithubAppInstallation.objects.select_for_update()
+            .filter(pk=installation.pk, workspace_id=installation.workspace_id, is_active=True)
+            .first()
+        )
+        if not installation:
+            return
+        old_rows = list(old_rows)
+        # Attach, set-default and remove serialise on the project.
+        projects = RepoProjectMapping.objects.filter(repository__in=old_rows).values("project_id")
+        list(Project.objects.select_for_update(no_key=True).filter(pk__in=projects).order_by("pk"))
+
+        now = timezone.now()
+        current = {
+            repo.github_repository_id: repo
+            for repo in GithubEnabledRepository.objects.filter(
+                installation=installation, github_repository_id__in=github_repos
+            )
+        }
+        for old in old_rows:
+            mappings = RepoProjectMapping.objects.filter(repository=old)
+            target = current.get(old.github_repository_id)
+            if target:
+                # Enabled again since the reinstall (or a second old row): only
+                # the mappings move. A project that attached the repository
+                # again too would end up with it twice, so it keeps both.
+                attached = RepoProjectMapping.objects.filter(repository=target).values("project_id")
+                mappings.exclude(project_id__in=attached).update(
+                    repository=target, github_installation_id=installation.installation_id, updated_at=now
+                )
+                if not mappings.exists():
+                    GithubEnabledRepository.objects.filter(pk=old.pk).update(deleted_at=now, updated_at=now)
+            else:
+                github_repo = github_repos[old.github_repository_id]
+                GithubEnabledRepository.objects.filter(pk=old.pk).update(
+                    installation=installation,
+                    full_name=github_repo["full_name"],
+                    private=github_repo.get("private", False),
+                    default_branch=github_repo.get("default_branch") or "",
+                    html_url=github_repo.get("html_url") or "",
+                    updated_at=now,
+                )
+                mappings.update(github_installation_id=installation.installation_id, updated_at=now)
+                current[old.github_repository_id] = old
 
 
 def soft_delete_installations(installations, *, include_git_links: bool = False) -> dict:
