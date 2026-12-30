@@ -14,6 +14,7 @@ from .base import BaseSerializer
 from plane.db.models import State
 from plane.db.models.integration.github_sync import GithubStateAutomation, RepoProjectMapping, IssueGitLink
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
+from plane.services.github.installations import mapping_installations
 from plane.services.github.state_automation import TARGET_FIELDS
 
 # ---------------------------------------------------------------------------
@@ -123,6 +124,7 @@ class ProjectTeamRepositoryWriteSerializer(serializers.Serializer):
 class RepoProjectMappingSerializer(BaseSerializer):
     repository_detail = GithubEnabledRepositoryNestedSerializer(source="repository", read_only=True)
     repository_id = serializers.UUIDField(required=False, allow_null=True, write_only=True)
+    is_connected = serializers.SerializerMethodField()
 
     class Meta:
         model = RepoProjectMapping
@@ -134,6 +136,7 @@ class RepoProjectMappingSerializer(BaseSerializer):
             "repo_label",
             "repository_id",
             "repository_detail",
+            "is_connected",
             "created_at",
             "updated_at",
         ]
@@ -145,6 +148,12 @@ class RepoProjectMappingSerializer(BaseSerializer):
             "updated_at",
             "repository_detail",
         ]
+
+    def get_is_connected(self, mapping):
+        # A list passes the state of all its mappings, looked up in one go.
+        installations = self.context.get("installations") or mapping_installations([mapping])
+        _, error_code = installations[mapping.id]
+        return error_code is None
 
     def validate_repository_id(self, value):
         if value is None:

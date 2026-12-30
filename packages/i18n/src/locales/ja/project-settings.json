@@ -328,6 +328,8 @@
         "attach_repository": "Attach repository",
         "remove_aria_label": "Remove {repo}",
         "set_default": "Set as default",
+        "disconnected": "未接続",
+        "disconnected_hint": "このリポジトリでは GitHub アプリが有効になっていません。ワークスペース設定 → GitHub で確認してください。",
         "empty": {
           "title": "No repository attached",
           "description_ready": "Attach one of your enabled GitHub repositories to link pull requests and create branches from work items.",

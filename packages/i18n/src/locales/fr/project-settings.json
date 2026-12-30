@@ -328,6 +328,8 @@
         "attach_repository": "Associer un dépôt",
         "remove_aria_label": "Retirer {repo}",
         "set_default": "Définir par défaut",
+        "disconnected": "Déconnecté",
+        "disconnected_hint": "L’application GitHub n’est pas active pour ce dépôt. Vérifiez-la dans Paramètres de l’espace de travail → GitHub.",
         "empty": {
           "title": "Aucun dépôt associé",
           "description_ready": "Associez l'un de vos dépôts GitHub activés pour lier les pull requests et créer des branches depuis les éléments de travail.",

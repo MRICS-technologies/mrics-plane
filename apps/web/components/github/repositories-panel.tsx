@@ -12,9 +12,9 @@ import { Button } from "@makeplane/propel/components/button";
 import { EmptyStateCompact } from "@plane/blocks/empty-state";
 import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
-import { GITHUB_AVAILABLE_REPOSITORIES_KEY, GITHUB_REPOSITORIES_KEY } from "@plane/constants";
+import { GITHUB_AVAILABLE_REPOSITORIES_KEY, GITHUB_INSTALLATION_KEY, GITHUB_REPOSITORIES_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import type { TAvailableGithubRepository, TGithubEnabledRepository } from "@plane/types";
+import type { TApiError, TAvailableGithubRepository, TGithubEnabledRepository } from "@plane/types";
 // components
 import { SettingsHeading } from "@/components/settings/heading";
 // services
@@ -25,6 +25,12 @@ import { RegisterRepositoryModal } from "./register-repository-modal";
 import { RepositoryListItem } from "./repository-list-item";
 
 const githubSyncService = new GithubSyncService();
+
+/** Why GitHub refuses this installation, in the server's words. Without a `code`, `error` is not meant for the user. */
+const getInstallationError = (error: unknown): string | undefined => {
+  const data = (error as TApiError | undefined)?.data;
+  return data?.code && typeof data.error === "string" ? data.error : undefined;
+};
 
 type Props = {
   workspaceSlug: string;
@@ -40,6 +46,12 @@ export function RepositoriesPanel(props: Props) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
 
+  /** The API has just marked the installation as uninstalled: the panel above has to offer Connect. */
+  const refreshInstallationIfGone = (error: unknown) => {
+    if ((error as TApiError | undefined)?.data?.code === "github_app_not_installed")
+      mutate(GITHUB_INSTALLATION_KEY(workspaceSlug));
+  };
+
   const {
     data: availableRepositories,
     error: availableError,
@@ -47,7 +59,8 @@ export function RepositoriesPanel(props: Props) {
     mutate: mutateAvailable,
   } = useSWR(
     hasInstallation ? GITHUB_AVAILABLE_REPOSITORIES_KEY(workspaceSlug) : null,
-    hasInstallation ? () => githubSyncService.getAvailableRepositories(workspaceSlug) : null
+    hasInstallation ? () => githubSyncService.getAvailableRepositories(workspaceSlug) : null,
+    { onError: refreshInstallationIfGone }
   );
 
   const { data: enabledRepositories, mutate: mutateEnabled } = useSWR(
@@ -70,7 +83,7 @@ export function RepositoriesPanel(props: Props) {
     return mergedRepositories.filter((repository) => repository.full_name.toLowerCase().includes(query));
   }, [mergedRepositories, search]);
 
-  const hasPendingChanges = Object.keys(pendingChanges).length > 0;
+  const hasPendingChanges = hasInstallation && Object.keys(pendingChanges).length > 0;
 
   const handleRetry = async () => {
     setIsRetrying(true);
@@ -130,6 +143,7 @@ export function RepositoriesPanel(props: Props) {
         });
       }
     } catch (error) {
+      refreshInstallationIfGone(error);
       // D6: surface the server's per-item message (e.g. "Remove the project
       // mapping before disabling this repository.") instead of the generic
       // "save failed" toast, especially for the common single-item case where
@@ -146,7 +160,10 @@ export function RepositoriesPanel(props: Props) {
       setToast({
         type: "error",
         title: t("common.error"),
-        message: firstMessage ?? t("workspace_settings.settings.github.repositories.save_failed"),
+        message:
+          firstMessage ??
+          getInstallationError(error) ??
+          t("workspace_settings.settings.github.repositories.save_failed"),
       });
     } finally {
       setIsSaving(false);
@@ -233,7 +250,8 @@ export function RepositoriesPanel(props: Props) {
             <div>
               <h6 className="text-14 font-medium">{t("common.something_went_wrong")}</h6>
               <p className="text-13 text-tertiary">
-                {t("workspace_settings.settings.github.repositories.errors.load_failed")}
+                {getInstallationError(availableError) ??
+                  t("workspace_settings.settings.github.repositories.errors.load_failed")}
               </p>
             </div>
             <Button

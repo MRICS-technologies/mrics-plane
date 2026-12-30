@@ -43,9 +43,25 @@ from plane.db.models.integration.github_sync import (
     RepoProjectMapping,
 )
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
-from plane.services.github.client import GitHubClient
+from plane.services.github.client import (
+    GITHUB_APP_CREDENTIALS_REJECTED,
+    GITHUB_APP_NOT_INSTALLED,
+    GITHUB_APP_SUSPENDED,
+    GitHubClient,
+    GitHubInstallationUnavailable,
+)
 from plane.services.github.credentials import get_github_app_credentials
-from plane.services.github.installations import soft_delete_installations
+from plane.services.github.installations import (
+    GITHUB_APP_NO_REPOSITORY_ACCESS,
+    GITHUB_REPOSITORY_OUTDATED,
+    installation_error,
+    mapping_installations,
+    mark_uninstalled,
+    rebind_repositories,
+    rebindable_repositories,
+    replaced_installation_error,
+    soft_delete_installations,
+)
 from plane.services.github.state_automation import (
     TARGET_FIELDS,
     automate_branch_link,
@@ -60,7 +76,8 @@ from plane.services.github.setup_state import (
     STATE_TTL_SECONDS,
 )
 
-logger = logging.getLogger(__name__)
+# "plane.api" has a handler in production LOGGING; a logger named after this module does not.
+logger = logging.getLogger("plane.api")
 
 # GitHub caps a delivery at ~25MB, but this endpoint only ever needs a
 # `pull_request` event payload -- reject anything past 1 MiB before HMAC or
@@ -85,6 +102,67 @@ _HANDLED_EVENTS = {"pull_request", "pull_request_review", "installation", "insta
 # the "suspended"/"unsuspended" spellings are accepted defensively.
 _SUSPEND_ACTIONS = {"suspend", "suspended"}
 _UNSUSPEND_ACTIONS = {"unsuspend", "unsuspended"}
+
+_INSTALLATION_ERRORS = {
+    GITHUB_APP_NOT_INSTALLED: (
+        "The GitHub app is no longer installed on {account}. Reconnect it in Workspace settings → GitHub."
+    ),
+    GITHUB_APP_SUSPENDED: (
+        "The GitHub app is suspended on {account}. "
+        "Unsuspend it in that account's GitHub settings, under Installed GitHub Apps."
+    ),
+    GITHUB_APP_CREDENTIALS_REJECTED: (
+        "GitHub rejected this server's GitHub App credentials. "
+        "Ask your instance admin to check the GitHub App settings."
+    ),
+    GITHUB_APP_NO_REPOSITORY_ACCESS: (
+        "The GitHub app is connected to {account} but has no access to {repo}. "
+        "Give it access on GitHub, then open the repository list in Workspace settings → GitHub. "
+        "If the repository belongs to another account, remove it in Project settings → GitHub."
+    ),
+    GITHUB_REPOSITORY_OUTDATED: (
+        "{repo} is attached through an earlier installation of the GitHub app. "
+        "Remove it in Project settings → GitHub, then attach it again if it is missing."
+    ),
+}
+
+
+def _installation_unavailable_response(code, account, mapping=None):
+    """`mapping` is the one a branch was asked for: "reconnect it" is no help
+    when its workspace has another, active installation already."""
+    if mapping and code == GITHUB_APP_NOT_INSTALLED:
+        code, account = replaced_installation_error(mapping) or (code, account)
+    error = _INSTALLATION_ERRORS[code].format(account=account, repo=mapping.github_repo if mapping else "")
+    return Response({"error": error, "code": code}, status=status.HTTP_409_CONFLICT)
+
+
+def _github_refusal_response(error, installation, account, mapping=None):
+    """GitHub itself refused. "Not installed" is as good as the uninstall
+    webhook, which GitHub never sends twice."""
+    if installation and error.code == GITHUB_APP_NOT_INSTALLED and mark_uninstalled(installation):
+        logger.warning(
+            "GitHub no longer knows installation %s on %s: marked as uninstalled",
+            installation.installation_id,
+            installation.account_login,
+        )
+    return _installation_unavailable_response(error.code, account, mapping)
+
+
+def _no_installation_response(slug):
+    """The answer for a workspace without an active installation: what became
+    of the one it had, or a 422 when it never had any."""
+    installation = (
+        GithubAppInstallation.all_objects.filter(workspace__slug=slug)
+        .order_by(F("deleted_at").desc(nulls_first=True), "-created_at")
+        .first()
+    )
+    error_code = installation_error(installation) if installation else None
+    if error_code:
+        return _installation_unavailable_response(error_code, installation.account_login)
+    return Response(
+        {"error": "No active GitHub installation for this workspace."}, status=status.HTTP_422_UNPROCESSABLE_ENTITY
+    )
+
 
 # ---------------------------------------------------------------------------
 # S1: RepoProjectMappingViewSet (hardened for S2)
@@ -111,11 +189,14 @@ class RepoProjectMappingViewSet(BaseViewSet):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def list(self, request, slug, project_id):
-        mappings = list(self.get_queryset().select_related("repository").order_by("-is_default", "created_at"))
+        mappings = list(
+            self.get_queryset().select_related("repository__installation").order_by("-is_default", "created_at")
+        )
         hints = mapping_team_hints(slug, project_id, request.user, mappings)
+        context = {"installations": mapping_installations(mappings)}
         data = [
             {**item, **hints[mapping.id]}
-            for item, mapping in zip(self.serializer_class(mappings, many=True).data, mappings)
+            for item, mapping in zip(self.serializer_class(mappings, many=True, context=context).data, mappings)
         ]
         return Response(data, status=status.HTTP_200_OK)
 
@@ -407,10 +488,15 @@ class IssueCreateBranchEndpoint(BaseAPIView):
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         owner, _, name = mapping.github_repo.partition("/")
+        installation, error_code = mapping_installations([mapping])[mapping.id]
+        account = installation.account_login if installation else owner
+        if error_code:
+            return _installation_unavailable_response(error_code, account, mapping)
+
         client = GitHubClient(
             credentials.app_id,
             credentials.private_key,
-            mapping.github_installation_id,
+            installation.installation_id if installation else mapping.github_installation_id,
             credentials.github_base_url,
             credentials.html_base_url,
         )
@@ -420,35 +506,28 @@ class IssueCreateBranchEndpoint(BaseAPIView):
                 # The branch already exists on GitHub (eg. created manually) --
                 # link it to the issue instead of dead-ending on a conflict.
                 url = f"{client.html_base_url}/{owner}/{name}/tree/{branch_name}"
-                git_link = self._link_branch(mapping, issue_id, branch_name, url)
-                automate_branch_link(issue_id, request.user.id)
-                serializer = IssueGitLinkSerializer(git_link)
-                return Response(
-                    {
-                        "branch_name": branch_name,
-                        "url": url,
-                        "sha": existing_sha,
-                        "linked_existing": True,
-                        **serializer.data,
-                    },
-                    status=status.HTTP_200_OK,
-                )
-            result = client.create_branch(owner, name, branch_name, mapping.base_branch)
+                result = {"branch_name": branch_name, "url": url, "sha": existing_sha}
+            else:
+                result = client.create_branch(owner, name, branch_name, mapping.base_branch)
         except NotImplementedError:
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except GitHubInstallationUnavailable as e:
+            return _github_refusal_response(e, installation, account, mapping)
+        except requests.RequestException:
+            logger.warning("GitHub failed to create or look up a branch in %s", mapping.github_repo, exc_info=True)
+            return Response(
+                {"error": "GitHub could not complete this request. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        except ValueError as e:  # The base branch is missing.
+            return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
 
         git_link = self._link_branch(mapping, issue_id, result["branch_name"], result["url"])
         automate_branch_link(issue_id, request.user.id)
         serializer = IssueGitLinkSerializer(git_link)
         return Response(
-            {
-                "branch_name": result["branch_name"],
-                "url": result["url"],
-                "sha": result["sha"],
-                "linked_existing": False,
-                **serializer.data,
-            },
-            status=status.HTTP_201_CREATED,
+            {**result, "linked_existing": bool(existing_sha), **serializer.data},
+            status=status.HTTP_200_OK if existing_sha else status.HTTP_201_CREATED,
         )
 
     @staticmethod
@@ -510,10 +589,7 @@ class GitHubWebhookThrottle(AnonRateThrottle):
 
     def throttle_failure(self):
         # GitHub does not retry a failed delivery, so make the drop visible.
-        # "plane.api" has a handler in production LOGGING; this module's logger does not.
-        logging.getLogger("plane.api").warning(
-            "GitHub webhook: signed delivery throttled, raise GITHUB_WEBHOOK_RATE_LIMIT and redeliver it"
-        )
+        logger.warning("GitHub webhook: signed delivery throttled, raise GITHUB_WEBHOOK_RATE_LIMIT and redeliver it")
         return False
 
 
@@ -610,18 +686,7 @@ class GitHubWebhookView(BaseAPIView):
             return
 
         if action == "deleted":
-            # Soft-delete (not just is_active=False) so the unique
-            # installation_id claim is freed -- otherwise a reinstall of the
-            # same account can never attach a fresh row (see N6/I3). A raw
-            # queryset update avoids SoftDeleteModel's Celery cascade, which
-            # would recursively wipe enabled repos -> project mappings -> git
-            # links (D3).
-            GithubAppInstallation.all_objects.filter(pk=installation.pk).update(
-                is_active=False,
-                suspended_at=installation.suspended_at or timezone.now(),
-                deleted_at=timezone.now(),
-                updated_at=timezone.now(),
-            )
+            mark_uninstalled(installation)
         elif action in _SUSPEND_ACTIONS:
             installation.is_active = False
             installation.suspended_at = timezone.now()
@@ -1102,17 +1167,23 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
         if not credentials:
             return Response({"error": "not_configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
+        web_url = base_host(request=request, is_app=True).rstrip("/")
         try:
             installation_data = GitHubClient.for_installation(installation_id).get_installation(installation_id)
+        except GitHubInstallationUnavailable:  # Our private key is unusable.
+            logger.warning("Could not verify GitHub installation %s", installation_id, exc_info=True)
+            redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'failed'})}"
+            return HttpResponseRedirect(redirect_url)
         except requests.RequestException:
             return Response({"error": "verification_failed"}, status=status.HTTP_502_BAD_GATEWAY)
 
         if not installation_data or str(installation_data.get("app_id")) != str(credentials.app_id):
             return Response({"error": "installation_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
 
-        web_url = base_host(request=request, is_app=True).rstrip("/")
         try:
-            self._upsert_installation(workspace, installation_id, installation_data, claim.get("issued_at"))
+            installation = self._upsert_installation(
+                workspace, installation_id, installation_data, claim.get("issued_at")
+            )
         except InstallationClaimedError:
             # D4: 409s must land on the settings page (which toasts
             # ?github=failed), not raw JSON.
@@ -1123,6 +1194,15 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
             # (uninstall the app on GitHub, then Connect again here).
             redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'stale'})}"
             return HttpResponseRedirect(redirect_url)
+
+        try:
+            if rebindable_repositories(installation).exists():
+                client = GitHubClient.for_installation(installation_id)
+                rebind_repositories(installation, client.list_installation_repositories())
+        except Exception:
+            # The installation is connected all the same, and opening the
+            # repository picker rebinds again.
+            logger.warning("Could not rebind the repositories of installation %s", installation_id, exc_info=True)
 
         redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'connected'})}"
         return HttpResponseRedirect(redirect_url)
@@ -1239,6 +1319,8 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
     def post(self, request, slug):
         installation = self._get_installation(slug)
         if not installation:
+            if isinstance(request.data, list):
+                return _no_installation_response(slug)
             return Response(
                 {"error": "No active GitHub installation for this workspace."},
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1297,6 +1379,8 @@ class WorkspaceRepositoriesEndpoint(BaseAPIView):
                 repo.get("id"): repo
                 for repo in GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
             }
+        except GitHubInstallationUnavailable as e:
+            return _github_refusal_response(e, installation, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},
@@ -1381,10 +1465,7 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
     def get(self, request, slug):
         installation = WorkspaceRepositoriesEndpoint._get_installation(slug)
         if not installation:
-            return Response(
-                {"error": "No active GitHub installation for this workspace."},
-                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            )
+            return _no_installation_response(slug)
 
         credentials = get_github_app_credentials()
         if not credentials:
@@ -1395,6 +1476,8 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
 
         try:
             repositories = GitHubClient.for_installation(installation.installation_id).list_installation_repositories()
+        except GitHubInstallationUnavailable as e:
+            return _github_refusal_response(e, installation, installation.account_login)
         except requests.RequestException:
             return Response(
                 {"error": "github_unavailable", "detail": "Could not reach GitHub. Please retry."},
@@ -1406,6 +1489,7 @@ class WorkspaceAvailableRepositoriesEndpoint(BaseAPIView):
                 status=status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
+        rebind_repositories(installation, repositories)
         enabled_by_repo_id = {
             repo.github_repository_id: repo
             for repo in GithubEnabledRepository.objects.filter(installation=installation)

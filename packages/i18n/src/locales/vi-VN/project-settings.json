@@ -328,6 +328,8 @@
         "attach_repository": "Attach repository",
         "remove_aria_label": "Remove {repo}",
         "set_default": "Set as default",
+        "disconnected": "Đã ngắt kết nối",
+        "disconnected_hint": "Ứng dụng GitHub không hoạt động cho kho lưu trữ này. Hãy kiểm tra trong Cài đặt không gian làm việc → GitHub.",
         "empty": {
           "title": "No repository attached",
           "description_ready": "Attach one of your enabled GitHub repositories to link pull requests and create branches from work items.",

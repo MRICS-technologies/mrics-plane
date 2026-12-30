@@ -328,6 +328,8 @@
         "attach_repository": "Attach repository",
         "remove_aria_label": "Remove {repo}",
         "set_default": "Set as default",
+        "disconnected": "Bağlantı kesildi",
+        "disconnected_hint": "GitHub uygulaması bu depo için etkin değil. Çalışma Alanı Ayarları → GitHub bölümünden kontrol edin.",
         "empty": {
           "title": "No repository attached",
           "description_ready": "Attach one of your enabled GitHub repositories to link pull requests and create branches from work items.",

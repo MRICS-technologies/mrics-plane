@@ -105,6 +105,7 @@ export const CreateBranchButton = observer(function CreateBranchButton(props: Pr
           {mappings.map((mapping) => (
             <option key={mapping.id} value={mapping.github_repo}>
               {mapping.repo_label || mapping.github_repo}
+              {mapping.is_connected === false ? ` (${t("project_settings.github.mapping.disconnected")})` : ""}
             </option>
           ))}
         </select>

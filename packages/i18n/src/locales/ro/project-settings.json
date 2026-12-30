@@ -328,6 +328,8 @@
         "attach_repository": "Attach repository",
         "remove_aria_label": "Remove {repo}",
         "set_default": "Set as default",
+        "disconnected": "Deconectat",
+        "disconnected_hint": "Aplicația GitHub nu este activă pentru acest repozitoriu. Verificați-o în Setări spațiu de lucru → GitHub.",
         "empty": {
           "title": "No repository attached",
           "description_ready": "Attach one of your enabled GitHub repositories to link pull requests and create branches from work items.",

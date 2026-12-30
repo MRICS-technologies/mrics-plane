@@ -13,6 +13,7 @@
 None of these tests contact GitHub -- every GitHub HTTP call is mocked.
 """
 
+import json
 import uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -1147,9 +1148,11 @@ class TestWorkspaceRepositoriesBulkUpsert:
 
 
 class _FakeResponse:
-    def __init__(self, status_code=200, json_data=None):
+    def __init__(self, status_code=200, json_data=None, headers=None):
         self.status_code = status_code
         self._json_data = json_data or {}
+        self.headers = requests.structures.CaseInsensitiveDict(headers or {})
+        self.text = json.dumps(self._json_data)
 
     def raise_for_status(self):
         if self.status_code >= 400:
