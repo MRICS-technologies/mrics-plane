@@ -20,14 +20,34 @@ from django.utils import timezone
 
 from plane.db.models import Issue, Project, ProjectMember
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
-from plane.db.models.integration.github_sync import RepoProjectMapping
+from plane.db.models.integration.github_sync import IssueGitLink, RepoProjectMapping
 from plane.services.github.client import GitHubClient, GitHubInstallationUnavailable
 from plane.services.github.installations import mapping_installations
 from plane.tests.contract.api.test_github_setup_flow import _FakeResponse, second_workspace  # noqa: F401
+from plane.tests.contract.api.test_github_sync import (
+    _configure_webhook_app,
+    _create_branch_url,
+    _post_signed_webhook_event,
+)
 
 INSTALLATION_ID = 92001
 REPOSITORY_ID = 93001
 SUSPENDED_BODY = {"message": "This installation has been suspended"}
+
+NOT_INSTALLED = {
+    "error": "The GitHub app is no longer installed on acme. Reconnect it in Workspace settings → GitHub.",
+    "code": "github_app_not_installed",
+}
+SUSPENDED = {
+    "error": "The GitHub app is suspended on acme. "
+    "Unsuspend it in that account's GitHub settings, under Installed GitHub Apps.",
+    "code": "github_app_suspended",
+}
+CREDENTIALS_REJECTED = {
+    "error": "GitHub rejected this server's GitHub App credentials. "
+    "Ask your instance admin to check the GitHub App settings.",
+    "code": "github_app_credentials_rejected",
+}
 
 
 class FakeGitHub:
@@ -125,6 +145,19 @@ def legacy_mapping(project):
     return RepoProjectMapping.objects.create(
         project=project, github_installation_id=INSTALLATION_ID, github_repo="acme/widgets", base_branch="dev"
     )
+
+
+@pytest.fixture
+def webhook(db, api_client):
+    """Send a signed `installation` event the way GitHub does. Configures the app."""
+    secret = _configure_webhook_app()
+
+    def send(action, installation_id=INSTALLATION_ID):
+        payload = {"action": action, "installation": {"id": installation_id}}
+        response = _post_signed_webhook_event(api_client, payload, secret, f"{action}-{installation_id}", "installation")
+        assert response.status_code == 200
+
+    return send
 
 
 def _cache_token(installation_id=INSTALLATION_ID):
@@ -238,3 +271,94 @@ class TestMappingInstallations:
         live = row()
         row(is_active=False, deleted_at=NOW + timedelta(days=1))
         assert mapping_installations([legacy_mapping])[legacy_mapping.id] == (live, None)
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestCreateBranchWithoutInstallation:
+    @pytest.fixture(autouse=True)
+    def _setup(self, session_client, webhook, issue):
+        self.client = session_client
+        self.issue = issue
+
+    def _create(self, branch_name="feature/tp-1"):
+        project = self.issue.project
+        return self.client.post(
+            _create_branch_url(project.workspace.slug, project.id, self.issue.id),
+            {"branch_name": branch_name},
+            format="json",
+        )
+
+    def _assert_refused(self, status_code, data):
+        response = self._create()
+        assert (response.status_code, response.data) == (status_code, data)
+        assert not IssueGitLink.all_objects.exists()
+
+    @pytest.mark.parametrize("kind", ["mapping", "legacy_mapping"])
+    def test_uninstalled(self, request, github, webhook, installation, kind):
+        request.getfixturevalue(kind)
+        webhook("deleted")
+        self._assert_refused(409, NOT_INSTALLED)
+        assert github.minted == github.calls == []
+
+    def test_a_linked_branch_still_answers_after_the_uninstall(self, webhook, mapping):
+        assert self._create().status_code == 201
+        webhook("deleted")
+        response = self._create()
+        assert response.status_code == 200
+        assert response.data["linked_existing"] is True
+
+    def test_suspended_until_unsuspended(self, github, webhook, mapping):
+        webhook("suspend")
+        self._assert_refused(409, SUSPENDED)
+        assert github.minted == github.calls == []
+
+        webhook("unsuspend")
+        assert self._create().status_code == 201
+
+    def test_the_installation_row_names_the_installation(self, github, mapping):
+        RepoProjectMapping.objects.filter(pk=mapping.pk).update(github_installation_id=1)
+        assert self._create().status_code == 201
+        assert github.minted == [INSTALLATION_ID]
+
+    @pytest.mark.parametrize(
+        "mint, data",
+        [
+            (_FakeResponse(404), NOT_INSTALLED),
+            (_FakeResponse(403, SUSPENDED_BODY), SUSPENDED),
+            (_FakeResponse(401), CREDENTIALS_REJECTED),
+        ],
+    )
+    def test_github_refuses_the_mint(self, github, mapping, mint, data):
+        github.mint[INSTALLATION_ID] = mint
+        self._assert_refused(409, data)
+
+    def test_a_legacy_mapping_without_a_row_is_named_after_its_owner(self, github, legacy_mapping):
+        github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        self._assert_refused(409, NOT_INSTALLED)
+
+    def test_a_cached_token_of_a_suspended_installation(self, github, mapping):
+        _cache_token()
+        github.api = [_FakeResponse(403, SUSPENDED_BODY)]
+        self._assert_refused(409, SUSPENDED)
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            {"mint": {INSTALLATION_ID: _FakeResponse(403, headers={"Retry-After": "60"})}},
+            {"mint": {INSTALLATION_ID: _FakeResponse(500)}},
+            {"api": [_FakeResponse(502)]},
+            {"api": [requests.ConnectionError("no route")]},
+            # The branch lookups pass, creating the branch fails.
+            {"api": [_FakeResponse(404), _FakeResponse(200, {"object": {"sha": "base-sha"}}), _FakeResponse(503)]},
+        ],
+        ids=["mint-rate-limit", "mint-500", "api-502", "no-connection", "create-503"],
+    )
+    def test_github_fails(self, github, mapping, failure):
+        github.mint = failure.get("mint", {})
+        github.api = list(failure.get("api", []))
+        self._assert_refused(502, {"error": "GitHub could not complete this request. Please try again."})
+
+    def test_the_base_branch_is_missing(self, github, mapping):
+        github.branches = {}
+        self._assert_refused(409, {"error": "Base branch 'dev' not found in acme/widgets"})

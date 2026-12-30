@@ -43,9 +43,15 @@ from plane.db.models.integration.github_sync import (
     RepoProjectMapping,
 )
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
-from plane.services.github.client import GitHubClient
+from plane.services.github.client import (
+    GITHUB_APP_CREDENTIALS_REJECTED,
+    GITHUB_APP_NOT_INSTALLED,
+    GITHUB_APP_SUSPENDED,
+    GitHubClient,
+    GitHubInstallationUnavailable,
+)
 from plane.services.github.credentials import get_github_app_credentials
-from plane.services.github.installations import soft_delete_installations
+from plane.services.github.installations import mapping_installations, soft_delete_installations
 from plane.services.github.state_automation import (
     TARGET_FIELDS,
     automate_branch_link,
@@ -85,6 +91,27 @@ _HANDLED_EVENTS = {"pull_request", "pull_request_review", "installation", "insta
 # the "suspended"/"unsuspended" spellings are accepted defensively.
 _SUSPEND_ACTIONS = {"suspend", "suspended"}
 _UNSUSPEND_ACTIONS = {"unsuspend", "unsuspended"}
+
+_INSTALLATION_ERRORS = {
+    GITHUB_APP_NOT_INSTALLED: (
+        "The GitHub app is no longer installed on {account}. Reconnect it in Workspace settings → GitHub."
+    ),
+    GITHUB_APP_SUSPENDED: (
+        "The GitHub app is suspended on {account}. "
+        "Unsuspend it in that account's GitHub settings, under Installed GitHub Apps."
+    ),
+    GITHUB_APP_CREDENTIALS_REJECTED: (
+        "GitHub rejected this server's GitHub App credentials. "
+        "Ask your instance admin to check the GitHub App settings."
+    ),
+}
+
+
+def _installation_unavailable_response(code, account):
+    return Response(
+        {"error": _INSTALLATION_ERRORS[code].format(account=account), "code": code}, status=status.HTTP_409_CONFLICT
+    )
+
 
 # ---------------------------------------------------------------------------
 # S1: RepoProjectMappingViewSet (hardened for S2)
@@ -407,10 +434,15 @@ class IssueCreateBranchEndpoint(BaseAPIView):
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         owner, _, name = mapping.github_repo.partition("/")
+        installation, error_code = mapping_installations([mapping])[mapping.id]
+        account = installation.account_login if installation else owner
+        if error_code:
+            return _installation_unavailable_response(error_code, account)
+
         client = GitHubClient(
             credentials.app_id,
             credentials.private_key,
-            mapping.github_installation_id,
+            installation.installation_id if installation else mapping.github_installation_id,
             credentials.github_base_url,
             credentials.html_base_url,
         )
@@ -420,35 +452,28 @@ class IssueCreateBranchEndpoint(BaseAPIView):
                 # The branch already exists on GitHub (eg. created manually) --
                 # link it to the issue instead of dead-ending on a conflict.
                 url = f"{client.html_base_url}/{owner}/{name}/tree/{branch_name}"
-                git_link = self._link_branch(mapping, issue_id, branch_name, url)
-                automate_branch_link(issue_id, request.user.id)
-                serializer = IssueGitLinkSerializer(git_link)
-                return Response(
-                    {
-                        "branch_name": branch_name,
-                        "url": url,
-                        "sha": existing_sha,
-                        "linked_existing": True,
-                        **serializer.data,
-                    },
-                    status=status.HTTP_200_OK,
-                )
-            result = client.create_branch(owner, name, branch_name, mapping.base_branch)
+                result = {"branch_name": branch_name, "url": url, "sha": existing_sha}
+            else:
+                result = client.create_branch(owner, name, branch_name, mapping.base_branch)
         except NotImplementedError:
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        except GitHubInstallationUnavailable as e:
+            return _installation_unavailable_response(e.code, account)
+        except requests.RequestException:
+            logger.warning("GitHub failed to create or look up a branch in %s", mapping.github_repo, exc_info=True)
+            return Response(
+                {"error": "GitHub could not complete this request. Please try again."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        except ValueError as e:  # The base branch is missing.
+            return Response({"error": str(e)}, status=status.HTTP_409_CONFLICT)
 
         git_link = self._link_branch(mapping, issue_id, result["branch_name"], result["url"])
         automate_branch_link(issue_id, request.user.id)
         serializer = IssueGitLinkSerializer(git_link)
         return Response(
-            {
-                "branch_name": result["branch_name"],
-                "url": result["url"],
-                "sha": result["sha"],
-                "linked_existing": False,
-                **serializer.data,
-            },
-            status=status.HTTP_201_CREATED,
+            {**result, "linked_existing": bool(existing_sha), **serializer.data},
+            status=status.HTTP_200_OK if existing_sha else status.HTTP_201_CREATED,
         )
 
     @staticmethod
