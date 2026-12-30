@@ -45,6 +45,11 @@ It opts out of DRF's automatic throttling and throttles in `post()` after the si
 - Rows are hard-deleted by the `PUT` with `null`, and in the same transaction as mapping removal (`RepoProjectMappingViewSet.destroy`), team detach, team delete and `soft_delete_installations` (force disconnect, App ID reset). Deleting a whole project or workspace soft-deletes them through the usual cascade; reads ignore soft-deleted rows. The `PUT` locks the project, team and mapping rows so it cannot land on a row being removed.
 - The resolver and the mapping-list hints skip rows whose team is not attached to the project, whose mapping or team is soft-deleted, or whose mapping's repository is disabled, soft-deleted, or on a soft-deleted or inactive installation; legacy mappings without a repository row stay usable. For attached teams, `GET .../team-repositories/` still returns a row whose repository is disabled or whose installation is gone, so admins see the saved choice; teams that are not attached are not listed at all.
 
+### When GitHub refuses the installation
+
+- `create-branch/`, `available-repositories/` and the bulk `POST .../github/repositories/` answer `409 {"error", "code"}` with `code` `github_app_not_installed`, `github_app_suspended` or `github_app_credentials_rejected`. Other GitHub failures are a `502` without a `code`.
+- `is_connected` on a repository mapping comes from the stored installation row, without a call to GitHub. The rules, and the takeover after a reinstall, live in `apps/api/plane/services/github/installations.py`.
+
 ## Code map
 
 | Concern                           | Location                                                    |

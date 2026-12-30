@@ -74,6 +74,9 @@ frontend repo). Manage them in **Project Settings → GitHub**:
 - **Remove** detaches a repository. Removing the default makes the **oldest
   remaining** repository the new default; removing the last one leaves the
   project without a repository (branch creation is hidden again)
+- A **Disconnected** badge means the GitHub app was uninstalled or suspended for
+  that repository; see
+  [Troubleshooting](troubleshooting.md#after-uninstalling-or-reinstalling-the-app-on-github)
 
 What the default means:
 
