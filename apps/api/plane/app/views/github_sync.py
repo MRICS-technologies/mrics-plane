@@ -52,11 +52,14 @@ from plane.services.github.client import (
 )
 from plane.services.github.credentials import get_github_app_credentials
 from plane.services.github.installations import (
+    GITHUB_APP_NO_REPOSITORY_ACCESS,
+    GITHUB_REPOSITORY_OUTDATED,
     installation_error,
     mapping_installations,
     mark_uninstalled,
     rebind_repositories,
     rebindable_repositories,
+    replaced_installation_error,
     soft_delete_installations,
 )
 from plane.services.github.state_automation import (
@@ -111,21 +114,32 @@ _INSTALLATION_ERRORS = {
         "GitHub rejected this server's GitHub App credentials. "
         "Ask your instance admin to check the GitHub App settings."
     ),
+    GITHUB_APP_NO_REPOSITORY_ACCESS: (
+        "The GitHub app is connected to {account} but has no access to {repo}. "
+        "Give it access on GitHub, then open the repository list in Workspace settings → GitHub."
+    ),
+    GITHUB_REPOSITORY_OUTDATED: (
+        "{repo} is attached through an earlier installation of the GitHub app. "
+        "Remove it in Project settings → GitHub, then attach it again if it is missing."
+    ),
 }
 
 
-def _installation_unavailable_response(code, account):
-    return Response(
-        {"error": _INSTALLATION_ERRORS[code].format(account=account), "code": code}, status=status.HTTP_409_CONFLICT
-    )
+def _installation_unavailable_response(code, account, mapping=None):
+    """`mapping` is the one a branch was asked for: "reconnect it" is no help
+    when its workspace has another, active installation already."""
+    if mapping and code == GITHUB_APP_NOT_INSTALLED:
+        code, account = replaced_installation_error(mapping) or (code, account)
+    error = _INSTALLATION_ERRORS[code].format(account=account, repo=mapping.github_repo if mapping else "")
+    return Response({"error": error, "code": code}, status=status.HTTP_409_CONFLICT)
 
 
-def _github_refusal_response(error, installation, account):
+def _github_refusal_response(error, installation, account, mapping=None):
     """GitHub itself refused. "Not installed" is as good as the uninstall
     webhook, which GitHub never sends twice."""
     if installation and error.code == GITHUB_APP_NOT_INSTALLED:
         mark_uninstalled(installation)
-    return _installation_unavailable_response(error.code, account)
+    return _installation_unavailable_response(error.code, account, mapping)
 
 
 def _no_installation_response(slug):
@@ -471,7 +485,7 @@ class IssueCreateBranchEndpoint(BaseAPIView):
         installation, error_code = mapping_installations([mapping])[mapping.id]
         account = installation.account_login if installation else owner
         if error_code:
-            return _installation_unavailable_response(error_code, account)
+            return _installation_unavailable_response(error_code, account, mapping)
 
         client = GitHubClient(
             credentials.app_id,
@@ -492,7 +506,7 @@ class IssueCreateBranchEndpoint(BaseAPIView):
         except NotImplementedError:
             return Response({"error": "GitHub App is not configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
         except GitHubInstallationUnavailable as e:
-            return _github_refusal_response(e, installation, account)
+            return _github_refusal_response(e, installation, account, mapping)
         except requests.RequestException:
             logger.warning("GitHub failed to create or look up a branch in %s", mapping.github_repo, exc_info=True)
             return Response(

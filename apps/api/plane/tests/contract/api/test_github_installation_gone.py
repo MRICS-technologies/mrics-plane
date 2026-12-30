@@ -62,6 +62,16 @@ SUSPENDED = {
     "Unsuspend it in that account's GitHub settings, under Installed GitHub Apps.",
     "code": "github_app_suspended",
 }
+NO_REPOSITORY_ACCESS = {
+    "error": "The GitHub app is connected to acme-new but has no access to acme/widgets. "
+    "Give it access on GitHub, then open the repository list in Workspace settings → GitHub.",
+    "code": "github_app_no_repository_access",
+}
+OUTDATED = {
+    "error": "acme/widgets is attached through an earlier installation of the GitHub app. "
+    "Remove it in Project settings → GitHub, then attach it again if it is missing.",
+    "code": "github_repository_outdated",
+}
 CREDENTIALS_REJECTED = {
     "error": "GitHub rejected this server's GitHub App credentials. "
     "Ask your instance admin to check the GitHub App settings.",
@@ -416,6 +426,70 @@ class TestCreateBranchWithoutInstallation:
 
     def test_a_legacy_mapping_without_a_row_is_named_after_its_owner(self, github, legacy_mapping):
         github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        self._assert_refused(409, NOT_INSTALLED)
+
+    @staticmethod
+    def _replacement(workspace, full_name="acme/widgets"):
+        """Another installation, with the same repository enabled."""
+        installation = GithubAppInstallation.objects.create(
+            workspace=workspace, installation_id=NEW_INSTALLATION_ID, account_login="acme-new"
+        )
+        return GithubEnabledRepository.objects.create(
+            installation=installation, github_repository_id=REPOSITORY_ID, full_name=full_name
+        )
+
+    @pytest.mark.parametrize("reported_by", ["webhook", "github"])
+    def test_the_active_installation_has_no_access(self, github, webhook, workspace, installation, mapping, reported_by):
+        self._replacement(workspace)
+        if reported_by == "webhook":
+            webhook("deleted")
+        else:
+            github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        self._assert_refused(409, NO_REPOSITORY_ACCESS)
+        assert GithubAppInstallation.objects.get().installation_id == NEW_INSTALLATION_ID
+
+    @pytest.mark.parametrize("reported_by", ["webhook", "github"])
+    def test_a_legacy_mapping_has_to_be_attached_again(self, request, github, workspace, legacy_mapping, reported_by):
+        if reported_by == "webhook":
+            request.getfixturevalue("installation")
+            request.getfixturevalue("webhook")("deleted")
+        else:
+            github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        repository = self._replacement(workspace)
+        self._assert_refused(409, OUTDATED)
+
+        # The message's advice works.
+        url = _mappings_url(workspace.slug, legacy_mapping.project_id)
+        body = {"repository_id": str(repository.id), "base_branch": "dev"}
+        assert self.client.post(url, body, format="json").status_code == 409
+        assert self.client.delete(f"{url}{legacy_mapping.id}/").status_code == 204
+        assert self.client.post(url, body, format="json").status_code == 201
+        github.minted.clear()
+        assert self._create().status_code == 201
+        assert github.minted == [NEW_INSTALLATION_ID]
+
+    def test_a_repository_attached_again_leaves_an_outdated_mapping(self, webhook, workspace, project, mapping):
+        webhook("deleted")
+        # Renamed on GitHub in between: a project cannot have one name twice.
+        _map(project, self._replacement(workspace, "acme/renamed"), is_default=False)
+        self._assert_refused(409, OUTDATED)
+
+    def test_a_row_that_moved_away_never_comes_back(self, workspace, second_workspace, installation, mapping):  # noqa: F811
+        GithubAppInstallation.objects.filter(pk=installation.pk).update(workspace=second_workspace)
+        self._replacement(workspace)
+        self._assert_refused(409, OUTDATED)
+
+    def test_only_an_active_installation_of_the_workspace_counts(
+        self,
+        webhook,
+        workspace,
+        second_workspace,  # noqa: F811
+        mapping,
+    ):
+        webhook("deleted")
+        self._replacement(second_workspace)
+        self._assert_refused(409, NOT_INSTALLED)
+        GithubAppInstallation.objects.update(workspace=workspace, is_active=False, suspended_at=NOW)
         self._assert_refused(409, NOT_INSTALLED)
 
     def test_a_cached_token_of_a_suspended_installation(self, github, mapping):

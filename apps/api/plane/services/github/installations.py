@@ -19,6 +19,9 @@ from plane.db.models.integration.github_app import GithubAppInstallation, Github
 from plane.db.models.integration.github_sync import IssueGitLink, ProjectTeamRepository, RepoProjectMapping
 from plane.services.github.client import GITHUB_APP_NOT_INSTALLED, GITHUB_APP_SUSPENDED
 
+GITHUB_APP_NO_REPOSITORY_ACCESS = "github_app_no_repository_access"
+GITHUB_REPOSITORY_OUTDATED = "github_repository_outdated"
+
 
 def installation_error(installation):
     """Why `installation` cannot be used (a `GITHUB_APP_*` code), or None."""
@@ -63,6 +66,26 @@ def mapping_installations(mappings) -> dict:
             installation = legacy_rows.get((mapping.workspace_id, mapping.github_installation_id))
         result[mapping.id] = (installation, installation_error(installation) if installation else None)
     return result
+
+
+def replaced_installation_error(mapping):
+    """For a mapping whose installation is gone while its workspace has
+    another, active one: `(error code, account of the active one)`, else None.
+    """
+    active = GithubAppInstallation.objects.filter(workspace_id=mapping.workspace_id, is_active=True).first()
+    if not active:
+        return None
+    # `rebind_repositories` moves the mapping as soon as `active` can see its
+    # repository, unless it is a legacy mapping, its repository row is not
+    # left to this workspace, or the project attached the repository again.
+    attached_again = RepoProjectMapping.objects.filter(project_id=mapping.project_id, repository__installation=active)
+    movable = (
+        rebindable_repositories(active)
+        .filter(pk=mapping.repository_id)
+        .exclude(github_repository_id__in=attached_again.values("repository__github_repository_id"))
+    )
+    code = GITHUB_APP_NO_REPOSITORY_ACCESS if movable.exists() else GITHUB_REPOSITORY_OUTDATED
+    return code, active.account_login
 
 
 def mark_uninstalled(installation) -> None:
