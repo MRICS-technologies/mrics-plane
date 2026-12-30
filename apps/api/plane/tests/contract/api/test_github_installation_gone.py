@@ -668,6 +668,14 @@ class TestReinstall:
         assert response.status_code == 201
         assert self.github.minted == [NEW_INSTALLATION_ID]
 
+    def test_a_first_connect_does_not_list_repositories(self):
+        self._reinstall(_github_repo())
+        assert self.github.calls == []
+
+    def test_a_reconnect_lists_them_when_something_was_left_behind(self, repository):
+        self._reinstall(_github_repo())
+        assert self.github.calls == [("GET", "/installation/repositories")]
+
     def test_a_disabled_repository_stays_disabled(self, repository):
         GithubEnabledRepository.objects.filter(pk=repository.pk).update(is_enabled=False)
         new = self._reinstall(_github_repo())

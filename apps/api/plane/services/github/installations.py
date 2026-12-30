@@ -75,6 +75,21 @@ def mark_uninstalled(installation) -> None:
     )
 
 
+def rebindable_repositories(installation):
+    """The live enabled repos that a former, now deleted installation of
+    `installation`'s workspace left behind."""
+    mapped_elsewhere = RepoProjectMapping.objects.filter(repository=OuterRef("pk")).exclude(
+        workspace_id=installation.workspace_id
+    )
+    return GithubEnabledRepository.objects.filter(
+        # An installation row can change workspace (reconnect elsewhere), its
+        # mappings do not: they must not reach the new installation.
+        ~Exists(mapped_elsewhere),
+        installation__workspace_id=installation.workspace_id,
+        installation__deleted_at__isnull=False,
+    )
+
+
 def rebind_repositories(installation, live_repositories) -> None:
     """Take over what a former installation of the same workspace left behind.
 
@@ -87,17 +102,9 @@ def rebind_repositories(installation, live_repositories) -> None:
     GitHub repository id, and a name is not proof enough.
     """
     github_repos = {repo.get("id"): repo for repo in live_repositories}
-    mapped_elsewhere = RepoProjectMapping.objects.filter(repository=OuterRef("pk")).exclude(
-        workspace_id=installation.workspace_id
+    old_rows = (
+        rebindable_repositories(installation).filter(github_repository_id__in=github_repos).order_by("-created_at")
     )
-    old_rows = GithubEnabledRepository.objects.filter(
-        # An installation row can change workspace (reconnect elsewhere), its
-        # mappings do not: they must not reach the new installation.
-        ~Exists(mapped_elsewhere),
-        installation__workspace_id=installation.workspace_id,
-        installation__deleted_at__isnull=False,
-        github_repository_id__in=github_repos,
-    ).order_by("-created_at")
     # Nothing to do nearly always, so no lock for it. Only a project mapped to
     # both the old and the new row (below) leaves something to look at again.
     if not old_rows.exists():

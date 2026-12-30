@@ -56,6 +56,7 @@ from plane.services.github.installations import (
     mapping_installations,
     mark_uninstalled,
     rebind_repositories,
+    rebindable_repositories,
     soft_delete_installations,
 )
 from plane.services.github.state_automation import (
@@ -1174,8 +1175,9 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
             return HttpResponseRedirect(redirect_url)
 
         try:
-            client = GitHubClient.for_installation(installation_id)
-            rebind_repositories(installation, client.list_installation_repositories())
+            if rebindable_repositories(installation).exists():
+                client = GitHubClient.for_installation(installation_id)
+                rebind_repositories(installation, client.list_installation_repositories())
         except Exception:
             # The installation is connected all the same, and opening the
             # repository picker rebinds again.
