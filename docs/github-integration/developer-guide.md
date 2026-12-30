@@ -47,7 +47,10 @@ It opts out of DRF's automatic throttling and throttles in `post()` after the si
 
 ### When GitHub refuses the installation
 
-- `create-branch/`, `available-repositories/` and the bulk `POST .../github/repositories/` answer `409 {"error", "code"}` with `code` `github_app_not_installed`, `github_app_suspended` or `github_app_credentials_rejected`. Other GitHub failures are a `502` without a `code`.
+- `create-branch/`, `available-repositories/` and the bulk `POST .../github/repositories/` answer `409 {"error", "code"}` with `code` `github_app_not_installed`, `github_app_suspended` or `github_app_credentials_rejected`. Other GitHub failures are a `502` without a `code`; that includes a `403` whose text does not say "suspended".
+- When the installation is gone but the workspace has another, active one, `create-branch/` answers `github_app_no_repository_access` (the active one cannot see the repository) or `github_repository_outdated` (the mapping can only be removed and attached again) instead of `github_app_not_installed`.
+- A `404` for the installation token is confirmed with `GET /app` before the installation row is soft-deleted. If GitHub does not answer that for our app id, the API base URL or the app id is wrong: `github_app_credentials_rejected`, and the row stays. A private key that cannot sign gets the same code.
+- A missing base branch is a `409` with only an `error`: `Base branch '<branch>' not found in <repo>, or the GitHub app has no access to this repository`.
 - `is_connected` on a repository mapping comes from the stored installation row, without a call to GitHub. The rules, and the takeover after a reinstall, live in `apps/api/plane/services/github/installations.py`.
 
 ## Code map

@@ -57,7 +57,10 @@ removes the mappings too — confirm once and the disconnect proceeds.
 and PR links stay on the issues. Creating a branch says that the app is no
 longer installed. Plane learns about the uninstall from GitHub's webhook or, if
 it missed that, the next time someone creates a branch or opens the repository
-picker.
+picker. In that second case GitHub answers 404, and Plane first checks that
+GitHub knows the app at all: a wrong API base URL or app id is reported as
+rejected credentials and disconnects nothing. The API log has one warning,
+`marked as uninstalled`, for every uninstall found this way.
 
 **Reinstall:** Workspace Settings → GitHub → **Connect GitHub**. The enabled
 repositories and their project mappings move to the new installation, project
@@ -65,11 +68,15 @@ and team defaults included, if the new installation can access the repository.
 A repository that is still **Disconnected** afterwards:
 
 - is not in the app's **Repository access** on GitHub: add it there, then open
-  Workspace Settings → GitHub again
+  Workspace Settings → GitHub again. Creating a branch says that the app has no
+  access to the repository
 - or was attached again in the same project in the meantime: remove the
   Disconnected row
 - or was attached by an old Plane version that did not store GitHub's
   repository id: remove it and attach it again
+
+In the last two cases creating a branch says that the repository is attached
+through an earlier installation.
 
 A **suspended** app shows the same badge. Unsuspend it on GitHub; there is
 nothing to reconnect.
@@ -86,16 +93,19 @@ Reconnect the workspace; the picker refreshes from GitHub.
 
 ## Branch creation errors
 
-| Message                                                    | Meaning                                                                                              |
-| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `No GitHub repository mapping configured for this project` | Attach a repo in Project Settings first                                                              |
-| `Branch already exists`                                    | The issue is already linked to that branch — reuse the link                                          |
-| `GitHub App is not configured`                             | The instance admin hasn't created the app yet                                                        |
-| `The GitHub app is no longer installed on <account>`       | The app was uninstalled on GitHub: a workspace admin reconnects it, see above                        |
-| `The GitHub app is suspended on <account>`                 | Unsuspend it in that account's GitHub settings → **Installed GitHub Apps**                           |
-| `GitHub rejected this server's GitHub App credentials`     | The app id or private key is wrong or was revoked: the instance admin checks the GitHub App settings |
-| `GitHub could not complete this request`                   | GitHub is unreachable, rate-limited or refused this one request: try again, then check the API logs  |
-| `Link expired` page after connecting                       | The install state token was already used or too old — click **Connect** again                        |
+| Message                                                                                          | Meaning                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `No GitHub repository mapping configured for this project`                                       | Attach a repo in Project Settings first                                                                                                     |
+| `Branch already exists`                                                                          | The issue is already linked to that branch — reuse the link                                                                                 |
+| `GitHub App is not configured`                                                                   | The instance admin hasn't created the app yet                                                                                               |
+| `The GitHub app is no longer installed on <account>`                                             | The app was uninstalled on GitHub: a workspace admin reconnects it, see above                                                               |
+| `The GitHub app is connected to <account> but has no access to <repo>`                           | The app was installed again without this repository: give it access on GitHub, then open the repository list in Workspace Settings → GitHub |
+| `<repo> is attached through an earlier installation of the GitHub app`                           | Remove the repository in Project Settings → GitHub, then attach it again if it is missing, see above                                        |
+| `The GitHub app is suspended on <account>`                                                       | Unsuspend it in that account's GitHub settings → **Installed GitHub Apps**                                                                  |
+| `GitHub rejected this server's GitHub App credentials`                                           | The app id, private key or API base URL is wrong, or the key was revoked: the instance admin checks the GitHub App settings                 |
+| `Base branch '<branch>' not found in <repo>, or the GitHub app has no access to this repository` | Check the base branch in Project Settings → GitHub, then the app's **Repository access** on GitHub                                          |
+| `GitHub could not complete this request`                                                         | GitHub is unreachable, rate-limited or refused this one request: try again, then check the API logs                                         |
+| `Link expired` page after connecting                                                             | The install state token was already used or too old — click **Connect** again                                                               |
 
 ## Still stuck?
 
