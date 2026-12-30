@@ -74,7 +74,9 @@ A repository that is still **Disconnected** afterwards:
 - or was attached again in the same project in the meantime: remove the
   Disconnected row
 - or was attached by an old Plane version that did not store GitHub's
-  repository id: remove it and attach it again
+  repository id: enable the repository in Workspace Settings → GitHub first,
+  then remove the Disconnected row, attach the repository again and set its
+  defaults again
 
 In the last two cases creating a branch says that the repository is attached
 through an earlier installation.
