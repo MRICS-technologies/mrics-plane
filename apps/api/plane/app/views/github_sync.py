@@ -76,7 +76,8 @@ from plane.services.github.setup_state import (
     STATE_TTL_SECONDS,
 )
 
-logger = logging.getLogger(__name__)
+# "plane.api" has a handler in production LOGGING; a logger named after this module does not.
+logger = logging.getLogger("plane.api")
 
 # GitHub caps a delivery at ~25MB, but this endpoint only ever needs a
 # `pull_request` event payload -- reject anything past 1 MiB before HMAC or
@@ -137,8 +138,12 @@ def _installation_unavailable_response(code, account, mapping=None):
 def _github_refusal_response(error, installation, account, mapping=None):
     """GitHub itself refused. "Not installed" is as good as the uninstall
     webhook, which GitHub never sends twice."""
-    if installation and error.code == GITHUB_APP_NOT_INSTALLED:
-        mark_uninstalled(installation)
+    if installation and error.code == GITHUB_APP_NOT_INSTALLED and mark_uninstalled(installation):
+        logger.warning(
+            "GitHub no longer knows installation %s on %s: marked as uninstalled",
+            installation.installation_id,
+            installation.account_login,
+        )
     return _installation_unavailable_response(error.code, account, mapping)
 
 
@@ -583,10 +588,7 @@ class GitHubWebhookThrottle(AnonRateThrottle):
 
     def throttle_failure(self):
         # GitHub does not retry a failed delivery, so make the drop visible.
-        # "plane.api" has a handler in production LOGGING; this module's logger does not.
-        logging.getLogger("plane.api").warning(
-            "GitHub webhook: signed delivery throttled, raise GITHUB_WEBHOOK_RATE_LIMIT and redeliver it"
-        )
+        logger.warning("GitHub webhook: signed delivery throttled, raise GITHUB_WEBHOOK_RATE_LIMIT and redeliver it")
         return False
 
 

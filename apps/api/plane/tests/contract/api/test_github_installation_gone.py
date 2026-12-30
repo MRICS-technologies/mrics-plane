@@ -650,13 +650,14 @@ class TestGitHubsAnswerUpdatesTheInstallation:
 
     @pytest.mark.parametrize("cached_token", [False, True])
     def test_not_installed_deletes_the_installation_row_only(
-        self, github, session_client, webhook, project, repository, mapping, cached_token
+        self, github, session_client, webhook, project, repository, mapping, cached_token, caplog
     ):
         if cached_token:
             _cache_token()
             github.api = [_FakeResponse(401)]
         github.mint[INSTALLATION_ID] = _FakeResponse(404)
         assert self.call().data == NOT_INSTALLED
+        assert self._marked(caplog) == [f"GitHub no longer knows installation {INSTALLATION_ID} on acme"]
 
         assert not GithubAppInstallation.objects.exists()
         installation = GithubAppInstallation.all_objects.get()
@@ -672,6 +673,7 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         assert github.minted == []
         webhook("deleted")
         assert GithubAppInstallation.all_objects.get().deleted_at == installation.deleted_at
+        assert len(self._marked(caplog)) == 1
 
     @pytest.mark.parametrize(
         "app",
@@ -712,6 +714,11 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         assert (response.status_code, response.data) == (409, CREDENTIALS_REJECTED)
         assert github.minted == []
         self._assert_untouched(installation)
+
+    @staticmethod
+    def _marked(caplog):
+        messages = [record.getMessage() for record in caplog.records if record.name == "plane.api"]
+        return [message.partition(": ")[0] for message in messages if message.endswith("marked as uninstalled")]
 
     @staticmethod
     def _assert_untouched(installation):

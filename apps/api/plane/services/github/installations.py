@@ -88,18 +88,19 @@ def replaced_installation_error(mapping):
     return code, active.account_login
 
 
-def mark_uninstalled(installation) -> None:
+def mark_uninstalled(installation) -> bool:
     """The app is gone on GitHub: soft-delete the installation row, if it is
-    still live, and nothing else.
+    still live, and nothing else. Returns whether it was.
 
     Soft-delete (not just is_active=False) so the unique installation_id claim
     is freed (see N6/I3). The enabled repos and the mappings on them stay live
     (D3), for `rebind_repositories` to pick up after a reinstall.
     """
     now = timezone.now()
-    GithubAppInstallation.objects.filter(pk=installation.pk).update(
+    updated = GithubAppInstallation.objects.filter(pk=installation.pk).update(
         is_active=False, suspended_at=installation.suspended_at or now, deleted_at=now, updated_at=now
     )
+    return bool(updated)
 
 
 def rebindable_repositories(installation):
