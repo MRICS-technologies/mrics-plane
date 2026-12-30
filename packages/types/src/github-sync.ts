@@ -57,8 +57,8 @@ export type TRepoProjectMapping = {
   is_default: boolean;
   repo_label: string | null;
   repository_detail: TRepoProjectMappingRepositoryDetail | null;
-  /** False when the GitHub App installation behind this mapping is gone or suspended. */
-  is_connected: boolean;
+  /** False when the GitHub App installation behind this mapping is gone or suspended. An older API leaves it out. */
+  is_connected?: boolean;
   created_at: string;
   updated_at: string;
   /** Teams whose repository in this project is this mapping. List endpoint only. */

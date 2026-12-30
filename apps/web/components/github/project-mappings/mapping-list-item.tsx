@@ -57,11 +57,11 @@ export function MappingListItem(props: Props) {
         <div className="flex items-center gap-2">
           <span className="truncate text-13 font-medium">{repoLabel}</span>
           {mapping.is_default && <Badge size="xs" variant="neutral" label={t("common.default")} />}
-          {!mapping.is_connected && (
+          {mapping.is_connected === false && (
             <Badge size="xs" variant="danger" label={t("project_settings.github.mapping.disconnected")} />
           )}
         </div>
-        {!mapping.is_connected && (
+        {mapping.is_connected === false && (
           <span className="text-11 text-tertiary">{t("project_settings.github.mapping.disconnected_hint")}</span>
         )}
         <span className="text-11 text-tertiary">
