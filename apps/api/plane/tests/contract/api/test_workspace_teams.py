@@ -921,9 +921,14 @@ class TestBranchUsesTeamRepository:
         ],
     )
     def test_override_on_an_unusable_repository_falls_back(
-        self, row, field, admin_client, project, issue, repo_b, mapping_b, frontend
+        self, row, field, admin_client, workspace, project, issue, repo_b, mapping_b, frontend
     ):
         # Disabled on GitHub or its installation gone: the project default is used.
+        # An installation of its own, or the default would be unusable as well.
+        repo_b.installation = GithubAppInstallation.objects.create(
+            workspace=workspace, installation_id=77770003, account_login="acme-web", account_type="Organization"
+        )
+        repo_b.save()
         _override(project, frontend, mapping_b)
         target = repo_b if row == "repository" else repo_b.installation
         rows = type(target).all_objects.filter(pk=target.pk)
