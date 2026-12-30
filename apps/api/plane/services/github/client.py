@@ -45,11 +45,6 @@ GITHUB_APP_NOT_INSTALLED = "github_app_not_installed"
 GITHUB_APP_SUSPENDED = "github_app_suspended"
 GITHUB_APP_CREDENTIALS_REJECTED = "github_app_credentials_rejected"
 
-_MINT_REFUSALS = {
-    401: GITHUB_APP_CREDENTIALS_REJECTED,
-    403: GITHUB_APP_SUSPENDED,
-}
-
 
 class GitHubInstallationUnavailable(requests.HTTPError):
     """GitHub refuses to act for this installation, `code` says why. Trying
@@ -60,8 +55,10 @@ class GitHubInstallationUnavailable(requests.HTTPError):
         self.code = code
 
 
-def _is_rate_limited(response):
-    return "Retry-After" in response.headers or response.headers.get("X-RateLimit-Remaining") == "0"
+def _raise_if_suspended(response):
+    # GitHub has other reasons for a 403: rate limits, missing permissions.
+    if response.status_code == 403 and "suspended" in response.text.lower():
+        raise GitHubInstallationUnavailable(GITHUB_APP_SUSPENDED, response)
 
 
 class GitHubClient:
@@ -181,13 +178,12 @@ class GitHubClient:
             headers=self._app_headers(),
             timeout=10,
         )
+        if response.status_code == 401:
+            raise GitHubInstallationUnavailable(GITHUB_APP_CREDENTIALS_REJECTED, response)
         if response.status_code == 404:
             code = GITHUB_APP_NOT_INSTALLED if self._knows_our_app() else GITHUB_APP_CREDENTIALS_REJECTED
             raise GitHubInstallationUnavailable(code, response)
-        code = _MINT_REFUSALS.get(response.status_code)
-        # A rate limit is a 403 as well, but says nothing about the installation.
-        if code and not (response.status_code == 403 and _is_rate_limited(response)):
-            raise GitHubInstallationUnavailable(code, response)
+        _raise_if_suspended(response)
         response.raise_for_status()
         token = response.json()["token"]
         cache.set(cache_key, token, INSTALLATION_TOKEN_CACHE_TTL)
@@ -209,8 +205,7 @@ class GitHubClient:
             response = requests.request(method, url, headers=self._headers(), **kwargs)
         # A token minted before the suspension stays in the cache, so the
         # refusal shows up here instead of at the mint.
-        if response.status_code == 403 and "suspended" in response.text.lower():
-            raise GitHubInstallationUnavailable(GITHUB_APP_SUSPENDED, response)
+        _raise_if_suspended(response)
         return response
 
     def list_installation_repositories(self):

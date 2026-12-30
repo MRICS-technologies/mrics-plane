@@ -261,6 +261,7 @@ class TestGitHubClientInstallationUnavailable:
         [
             _FakeResponse(403, headers={"Retry-After": "60"}),
             _FakeResponse(403, headers={"X-RateLimit-Remaining": "0"}),
+            _FakeResponse(403, {"message": "Forbidden"}),
             _FakeResponse(500),
         ],
     )
@@ -659,18 +660,19 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         self._assert_untouched(installation)
 
     @pytest.mark.parametrize(
-        "mint",
+        "mint, status_code",
         [
-            _FakeResponse(403, SUSPENDED_BODY),
-            _FakeResponse(403, headers={"Retry-After": "60"}),
-            _FakeResponse(401),
-            _FakeResponse(500),
+            (_FakeResponse(403, SUSPENDED_BODY), 409),
+            (_FakeResponse(403, headers={"Retry-After": "60"}), 502),
+            (_FakeResponse(403, {"message": "Forbidden"}), 502),
+            (_FakeResponse(401), 409),
+            (_FakeResponse(500), 502),
         ],
-        ids=["suspended", "rate-limit", "credentials", "500"],
+        ids=["suspended", "rate-limit", "forbidden", "credentials", "500"],
     )
-    def test_any_other_refusal_leaves_the_row_alone(self, github, installation, mint):
+    def test_any_other_refusal_leaves_the_row_alone(self, github, installation, mint, status_code):
         github.mint[INSTALLATION_ID] = mint
-        assert self.call().status_code in (409, 502)
+        assert self.call().status_code == status_code
         self._assert_untouched(installation)
 
     @staticmethod
