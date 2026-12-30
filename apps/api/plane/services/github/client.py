@@ -50,8 +50,8 @@ class GitHubInstallationUnavailable(requests.HTTPError):
     """GitHub refuses to act for this installation, `code` says why. Trying
     again does not help until somebody changes something on GitHub."""
 
-    def __init__(self, code, response):
-        super().__init__(f"{code} ({response.status_code})", response=response)
+    def __init__(self, code, response=None):
+        super().__init__(code if response is None else f"{code} ({response.status_code})", response=response)
         self.code = code
 
 
@@ -115,7 +115,11 @@ class GitHubClient:
 
         now = int(time.time())
         payload = {"iat": now - 60, "exp": now + APP_JWT_EXP_SECONDS, "iss": self.app_id}
-        token = jwt.encode(payload, self.private_key, algorithm="RS256")
+        try:
+            token = jwt.encode(payload, self.private_key, algorithm="RS256")
+        except (jwt.PyJWTError, TypeError, ValueError, AttributeError) as e:
+            # Not a key, an encrypted one, a public one (AttributeError).
+            raise GitHubInstallationUnavailable(GITHUB_APP_CREDENTIALS_REJECTED) from e
         cache.set(cache_key, token, APP_JWT_CACHE_TTL)
         return token
 

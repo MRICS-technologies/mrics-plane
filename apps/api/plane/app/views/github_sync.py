@@ -1164,15 +1164,19 @@ class GitHubSetupCallbackEndpoint(BaseAPIView):
         if not credentials:
             return Response({"error": "not_configured"}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
+        web_url = base_host(request=request, is_app=True).rstrip("/")
         try:
             installation_data = GitHubClient.for_installation(installation_id).get_installation(installation_id)
+        except GitHubInstallationUnavailable:  # Our private key is unusable.
+            logger.warning("Could not verify GitHub installation %s", installation_id, exc_info=True)
+            redirect_url = f"{web_url}/{workspace.slug}/settings/github/?{urlencode({'github': 'failed'})}"
+            return HttpResponseRedirect(redirect_url)
         except requests.RequestException:
             return Response({"error": "verification_failed"}, status=status.HTTP_502_BAD_GATEWAY)
 
         if not installation_data or str(installation_data.get("app_id")) != str(credentials.app_id):
             return Response({"error": "installation_mismatch"}, status=status.HTTP_400_BAD_REQUEST)
 
-        web_url = base_host(request=request, is_app=True).rstrip("/")
         try:
             installation = self._upsert_installation(
                 workspace, installation_id, installation_data, claim.get("issued_at")

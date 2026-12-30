@@ -15,6 +15,8 @@ from unittest.mock import patch
 
 import pytest
 import requests
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -37,6 +39,7 @@ from plane.tests.contract.api.test_github_setup_flow import (  # noqa: F401
     _available_repos_url,
     _fake_installation_payload,
     _FakeResponse,
+    _install_url,
     _repositories_url,
     second_workspace,
 )
@@ -77,6 +80,10 @@ CREDENTIALS_REJECTED = {
     "Ask your instance admin to check the GitHub App settings.",
     "code": "github_app_credentials_rejected",
 }
+
+# The `github` fixture patches it. What `_configure_webhook_app` stores is no
+# private key at all, so the real method fails on it.
+REAL_APP_JWT = GitHubClient._app_jwt
 
 
 class FakeGitHub:
@@ -270,6 +277,21 @@ class TestGitHubClientInstallationUnavailable:
         with pytest.raises(requests.HTTPError) as error:
             self._client().get_installation_token()
         assert not isinstance(error.value, GitHubInstallationUnavailable)
+
+    @pytest.mark.parametrize("kind", ["no key", "public", "encrypted"])
+    def test_an_unusable_private_key_counts_as_rejected_credentials(self, kind):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = serialization.Encoding.PEM
+        private_key = {
+            "no key": b"fake-private-key",
+            "public": key.public_key().public_bytes(pem, serialization.PublicFormat.SubjectPublicKeyInfo),
+            "encrypted": key.private_bytes(
+                pem, serialization.PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"secret")
+            ),
+        }[kind].decode()
+        with pytest.raises(GitHubInstallationUnavailable) as refusal:
+            REAL_APP_JWT(GitHubClient(APP_ID, private_key, INSTALLATION_ID))
+        assert refusal.value.code == "github_app_credentials_rejected"
 
     def test_a_cached_token_of_a_suspended_installation(self, github):
         _cache_token()
@@ -676,6 +698,13 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         assert self.call().status_code == status_code
         self._assert_untouched(installation)
 
+    def test_a_broken_private_key_leaves_the_row_alone(self, github, installation):
+        with patch.object(GitHubClient, "_app_jwt", REAL_APP_JWT):
+            response = self.call()
+        assert (response.status_code, response.data) == (409, CREDENTIALS_REJECTED)
+        assert github.minted == []
+        self._assert_untouched(installation)
+
     @staticmethod
     def _assert_untouched(installation):
         row = GithubAppInstallation.objects.get()
@@ -704,15 +733,18 @@ class TestReinstall:
         self.workspace = workspace
         self.user = create_user
 
+    def _callback(self, outcome):
+        state = setup_state.issue("install", workspace_id=str(self.workspace.id), user_id=str(self.user.id))
+        response = self.client.get(SETUP_CALLBACK_URL, {"installation_id": NEW_INSTALLATION_ID, "state": state})
+        assert response.status_code == 302
+        assert response["Location"].endswith(f"/{self.workspace.slug}/settings/github/?github={outcome}")
+
     def _reinstall(self, *repositories, list_fails=False):
         """Uninstall and install again, both the way GitHub reports them."""
         self.webhook("deleted")
         self.github.repositories = list(repositories)
         self.github.mint = {NEW_INSTALLATION_ID: _FakeResponse(500)} if list_fails else {}
-        state = setup_state.issue("install", workspace_id=str(self.workspace.id), user_id=str(self.user.id))
-        response = self.client.get(SETUP_CALLBACK_URL, {"installation_id": NEW_INSTALLATION_ID, "state": state})
-        assert response.status_code == 302
-        assert response["Location"].endswith(f"/{self.workspace.slug}/settings/github/?github=connected")
+        self._callback("connected")
         self.github.mint = {}
         self.github.minted.clear()
         cache.clear()
@@ -764,6 +796,15 @@ class TestReinstall:
         )
         assert response.status_code == 201
         assert self.github.minted == [NEW_INSTALLATION_ID]
+
+    def test_a_broken_private_key_connects_nothing(self, installation):
+        self.webhook("deleted")
+        InstanceConfiguration.objects.create(key="GITHUB_APP_SLUG", value="plane", category="GITHUB_APP")
+        with patch.object(GitHubClient, "_app_jwt", REAL_APP_JWT):
+            response = self.client.post(_install_url(self.workspace.slug))
+            assert response.status_code == 200
+            self._callback("failed")
+        assert not GithubAppInstallation.objects.exists()
 
     def test_a_first_connect_does_not_list_repositories(self):
         self._reinstall(_github_repo())
