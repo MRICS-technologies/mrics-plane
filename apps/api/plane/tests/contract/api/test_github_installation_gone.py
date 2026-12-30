@@ -23,6 +23,7 @@ from django.utils import timezone
 from plane.db.models import Issue, Project, ProjectMember, ProjectTeam, Team
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
 from plane.db.models.integration.github_sync import IssueGitLink, ProjectTeamRepository, RepoProjectMapping
+from plane.license.models import InstanceConfiguration
 from plane.services.github import setup_state
 from plane.services.github.client import GitHubClient, GitHubInstallationUnavailable
 from plane.services.github.installations import (
@@ -46,6 +47,7 @@ from plane.tests.contract.api.test_github_sync import (
     _post_signed_webhook_event,
 )
 
+APP_ID = "123456"  # What `_configure_webhook_app` stores.
 INSTALLATION_ID = 92001
 NEW_INSTALLATION_ID = 92002
 REPOSITORY_ID = 93001
@@ -71,6 +73,7 @@ class FakeGitHub:
     """Every installation is healthy until a test puts a refusal in `mint`."""
 
     def __init__(self):
+        self.app = _FakeResponse(200, {"id": int(APP_ID), "client_id": "Iv1.client"})  # `GET /app`
         self.mint = {}  # installation id -> response to its token request
         self.minted = []  # installation ids a token was requested for
         self.api = []  # responses given before the normal ones, in order
@@ -84,8 +87,13 @@ class FakeGitHub:
         return self.mint.get(installation_id) or _FakeResponse(201, {"token": f"token-{installation_id}"})
 
     def get(self, url, **kwargs):
+        if url.endswith("/app"):
+            assert url == "https://api.github.com/app"
+            if isinstance(self.app, Exception):
+                raise self.app
+            return self.app
         assert re.search(r"/app/installations/\d+$", url)
-        return _FakeResponse(200, _fake_installation_payload("123456"))
+        return _FakeResponse(200, _fake_installation_payload(APP_ID))
 
     def request(self, method, url, json=None, **kwargs):
         path = url.removeprefix("https://api.github.com")
@@ -199,14 +207,21 @@ def _listed_connections(client, project):
     return {item["github_repo"]: item["is_connected"] for item in response.data}
 
 
+def _web_page():
+    response = requests.Response()
+    response.status_code = 200
+    response._content = b"<!doctype html><title>GitHub</title>"
+    return response
+
+
 def _cache_token(installation_id=INSTALLATION_ID):
     cache.set(f"github:installation_token:{installation_id}", "stale-token", 3000)
 
 
 @pytest.mark.contract
 class TestGitHubClientInstallationUnavailable:
-    def _client(self):
-        return GitHubClient("app-id", "fake-private-key", INSTALLATION_ID)
+    def _client(self, app_id=APP_ID):
+        return GitHubClient(app_id, "fake-private-key", INSTALLATION_ID)
 
     @pytest.mark.parametrize(
         "response, code",
@@ -223,6 +238,13 @@ class TestGitHubClientInstallationUnavailable:
         assert refusal.value.code == code
         # Callers that only know about requests errors keep working.
         assert isinstance(refusal.value, requests.HTTPError)
+
+    @pytest.mark.parametrize("app_id", [APP_ID, "Iv1.client"])
+    def test_an_app_configured_by_either_id_is_ours(self, github, app_id):
+        github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        with pytest.raises(GitHubInstallationUnavailable) as refusal:
+            self._client(app_id).get_installation_token()
+        assert refusal.value.code == "github_app_not_installed"
 
     @pytest.mark.parametrize(
         "response",
@@ -398,6 +420,13 @@ class TestCreateBranchWithoutInstallation:
         github.api = list(failure.get("api", []))
         self._assert_refused(502, {"error": "GitHub could not complete this request. Please try again."})
 
+    def test_a_trailing_slash_in_the_base_urls(self, github, mapping):
+        for key, url in (("GITHUB_BASE_URL", "https://api.github.com/"), ("HTML_BASE_URL", "https://github.com/")):
+            InstanceConfiguration.objects.create(key=f"GITHUB_APP_{key}", value=url, category="GITHUB_APP")
+        response = self._create()
+        assert response.data["url"] == "https://github.com/acme/widgets/tree/feature/tp-1"
+        assert github.calls[-1] == ("POST", "/repos/acme/widgets/git/refs")
+
     def test_the_base_branch_is_missing(self, github, mapping):
         github.branches = {}
         self._assert_refused(409, {"error": "Base branch 'dev' not found in acme/widgets"})
@@ -519,6 +548,23 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         assert GithubAppInstallation.all_objects.get().deleted_at == installation.deleted_at
 
     @pytest.mark.parametrize(
+        "app",
+        [_FakeResponse(404), _FakeResponse(200, {"id": 1}), _FakeResponse(200, [{"id": int(APP_ID)}]), _web_page()],
+        ids=["404", "another-app", "no-object", "web-page"],
+    )
+    def test_a_404_from_a_wrong_api_base_url_leaves_the_row_alone(self, github, installation, app):
+        github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        github.app = app
+        assert self.call().data == CREDENTIALS_REJECTED
+        self._assert_untouched(installation)
+
+    def test_a_404_that_cannot_be_confirmed_leaves_the_row_alone(self, github, installation):
+        github.mint[INSTALLATION_ID] = _FakeResponse(404)
+        github.app = requests.ConnectionError("no route")
+        assert self.call().status_code == 502
+        self._assert_untouched(installation)
+
+    @pytest.mark.parametrize(
         "mint",
         [
             _FakeResponse(403, SUSPENDED_BODY),
@@ -531,6 +577,10 @@ class TestGitHubsAnswerUpdatesTheInstallation:
     def test_any_other_refusal_leaves_the_row_alone(self, github, installation, mint):
         github.mint[INSTALLATION_ID] = mint
         assert self.call().status_code in (409, 502)
+        self._assert_untouched(installation)
+
+    @staticmethod
+    def _assert_untouched(installation):
         row = GithubAppInstallation.objects.get()
         assert (row.is_active, row.suspended_at) == (True, None)
         assert row.updated_at == installation.updated_at

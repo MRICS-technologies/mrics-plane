@@ -48,7 +48,6 @@ GITHUB_APP_CREDENTIALS_REJECTED = "github_app_credentials_rejected"
 _MINT_REFUSALS = {
     401: GITHUB_APP_CREDENTIALS_REJECTED,
     403: GITHUB_APP_SUSPENDED,
-    404: GITHUB_APP_NOT_INSTALLED,
 }
 
 
@@ -79,8 +78,8 @@ class GitHubClient:
         self.app_id = app_id
         self.private_key = private_key
         self.installation_id = installation_id
-        self.github_base_url = github_base_url or DEFAULT_GITHUB_API_BASE_URL
-        self.html_base_url = html_base_url or DEFAULT_GITHUB_HTML_BASE_URL
+        self.github_base_url = (github_base_url or DEFAULT_GITHUB_API_BASE_URL).rstrip("/")
+        self.html_base_url = (html_base_url or DEFAULT_GITHUB_HTML_BASE_URL).rstrip("/")
 
     @classmethod
     def for_installation(cls, installation_id):
@@ -129,6 +128,18 @@ class GitHubClient:
             "Accept": "application/vnd.github+json",
         }
 
+    def _knows_our_app(self):
+        """`GET /app` -- whether the API answers for our app at all. With a
+        wrong API base URL or app id everything is a 404."""
+        response = requests.get(f"{self.github_base_url}/app", headers=self._app_headers(), timeout=10)
+        if response.status_code != 200:
+            return False
+        try:
+            app = response.json()
+        except ValueError:  # A web page, not the API.
+            return False
+        return isinstance(app, dict) and str(self.app_id) in (str(app.get("id")), str(app.get("client_id")))
+
     def get_installation(self, installation_id):
         """`GET /app/installations/{id}` -- used to verify that a GitHub-supplied
         installation id actually belongs to this app before trusting it."""
@@ -170,6 +181,9 @@ class GitHubClient:
             headers=self._app_headers(),
             timeout=10,
         )
+        if response.status_code == 404:
+            code = GITHUB_APP_NOT_INSTALLED if self._knows_our_app() else GITHUB_APP_CREDENTIALS_REJECTED
+            raise GitHubInstallationUnavailable(code, response)
         code = _MINT_REFUSALS.get(response.status_code)
         # A rate limit is a 403 as well, but says nothing about the installation.
         if code and not (response.status_code == 403 and _is_rate_limited(response)):
