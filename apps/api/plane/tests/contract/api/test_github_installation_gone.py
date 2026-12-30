@@ -42,6 +42,7 @@ from plane.tests.contract.api.test_github_setup_flow import (  # noqa: F401
 from plane.tests.contract.api.test_github_sync import (
     _configure_webhook_app,
     _create_branch_url,
+    _mappings_url,
     _post_signed_webhook_event,
 )
 
@@ -161,11 +162,19 @@ def mapping(project, repository):
     return _map(project, repository, is_default=True, base_branch="dev")
 
 
+def _map_legacy(project, github_repo="acme/widgets", **kwargs):
+    return RepoProjectMapping.objects.create(
+        project=project,
+        github_installation_id=INSTALLATION_ID,
+        github_repo=github_repo,
+        base_branch="dev",
+        **kwargs,
+    )
+
+
 @pytest.fixture
 def legacy_mapping(project):
-    return RepoProjectMapping.objects.create(
-        project=project, github_installation_id=INSTALLATION_ID, github_repo="acme/widgets", base_branch="dev"
-    )
+    return _map_legacy(project)
 
 
 @pytest.fixture
@@ -181,6 +190,13 @@ def webhook(db, api_client):
         assert response.status_code == 200
 
     return send
+
+
+def _listed_connections(client, project):
+    """{repository name: is_connected} as the mapping list answers."""
+    response = client.get(_mappings_url(project.workspace.slug, project.id))
+    assert response.status_code == 200
+    return {item["github_repo"]: item["is_connected"] for item in response.data}
 
 
 def _cache_token(installation_id=INSTALLATION_ID):
@@ -479,7 +495,7 @@ class TestGitHubsAnswerUpdatesTheInstallation:
 
     @pytest.mark.parametrize("cached_token", [False, True])
     def test_not_installed_deletes_the_installation_row_only(
-        self, github, webhook, installation, repository, mapping, cached_token
+        self, github, session_client, webhook, project, repository, mapping, cached_token
     ):
         if cached_token:
             _cache_token()
@@ -493,6 +509,7 @@ class TestGitHubsAnswerUpdatesTheInstallation:
         assert installation.suspended_at and installation.deleted_at
         assert GithubEnabledRepository.objects.get() == repository
         assert RepoProjectMapping.objects.get() == mapping
+        assert _listed_connections(session_client, project) == {"acme/widgets": False}
 
         # From here on nobody asks GitHub, and a late delivery changes nothing.
         github.minted.clear()
@@ -593,6 +610,7 @@ class TestReinstall:
         mapping.refresh_from_db()
         assert (mapping.github_repo, mapping.base_branch, mapping.is_default) == ("acme/widgets", "dev", True)
         assert ProjectTeamRepository.objects.get().mapping_id == mapping.id
+        assert _listed_connections(self.client, project) == {"acme/widgets": True}
 
         response = self.client.post(
             _create_branch_url(self.workspace.slug, project.id, issue.id), {"branch_name": "feature/tp-1"}
@@ -619,6 +637,8 @@ class TestReinstall:
             INSTALLATION_ID,
             "github_app_not_installed",
         )
+
+        assert _listed_connections(self.client, project) == {"acme/widgets": True, "acme/private": False}
 
         # Granted later: opening the picker picks it up.
         self.github.repositories.append(_github_repo(2, "acme/private"))
@@ -721,3 +741,46 @@ class TestReinstall:
         with CaptureQueriesContext(connection) as queries:
             self._open_picker()
         assert not [query for query in queries if "FOR UPDATE" in query["sql"]]
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestMappingIsConnected:
+    @pytest.mark.parametrize("kind", ["mapping", "legacy_mapping"])
+    def test_the_list_follows_the_installation(self, request, session_client, webhook, installation, project, kind):
+        request.getfixturevalue(kind)
+        assert _listed_connections(session_client, project) == {"acme/widgets": True}
+        webhook("suspend")
+        assert _listed_connections(session_client, project) == {"acme/widgets": False}
+        webhook("unsuspend")
+        assert _listed_connections(session_client, project) == {"acme/widgets": True}
+        webhook("deleted")
+        assert _listed_connections(session_client, project) == {"acme/widgets": False}
+
+    def test_attach_and_set_default_answer_it_too(self, session_client, webhook, project, repository):
+        url = _mappings_url(project.workspace.slug, project.id)
+        attached = session_client.post(url, {"repository_id": str(repository.id)}, format="json")
+        assert (attached.status_code, attached.data["is_connected"]) == (201, True)
+
+        webhook("deleted")
+        changed = session_client.patch(f"{url}{attached.data['id']}/", {"is_default": True}, format="json")
+        assert (changed.status_code, changed.data["is_connected"]) == (200, False)
+
+    def test_the_list_takes_the_same_queries_for_any_number_of_mappings(self, session_client, project, mapping):
+        def list_queries():
+            with CaptureQueriesContext(connection) as queries:
+                _listed_connections(session_client, project)
+            return len(queries)
+
+        _map_legacy(project, "legacy/0", is_default=False)
+        before = list_queries()
+        for number in range(1, 4):
+            dead = GithubAppInstallation.objects.create(
+                workspace=project.workspace, installation_id=number, account_login="acme", deleted_at=NOW
+            )
+            row = GithubEnabledRepository.objects.create(
+                installation=dead, github_repository_id=number, full_name=f"acme/{number}"
+            )
+            _map(project, row, is_default=False)
+            _map_legacy(project, f"legacy/{number}", is_default=False)
+        assert list_queries() == before

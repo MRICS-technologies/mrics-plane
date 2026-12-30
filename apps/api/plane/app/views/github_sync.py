@@ -168,11 +168,14 @@ class RepoProjectMappingViewSet(BaseViewSet):
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def list(self, request, slug, project_id):
-        mappings = list(self.get_queryset().select_related("repository").order_by("-is_default", "created_at"))
+        mappings = list(
+            self.get_queryset().select_related("repository__installation").order_by("-is_default", "created_at")
+        )
         hints = mapping_team_hints(slug, project_id, request.user, mappings)
+        context = {"installations": mapping_installations(mappings)}
         data = [
             {**item, **hints[mapping.id]}
-            for item, mapping in zip(self.serializer_class(mappings, many=True).data, mappings)
+            for item, mapping in zip(self.serializer_class(mappings, many=True, context=context).data, mappings)
         ]
         return Response(data, status=status.HTTP_200_OK)
 
