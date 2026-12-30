@@ -14,7 +14,7 @@ import { Loader } from "@plane/blocks/skeleton";
 import { setToast } from "@plane/blocks/toast";
 import { GITHUB_AVAILABLE_REPOSITORIES_KEY, GITHUB_REPOSITORIES_KEY } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import type { TAvailableGithubRepository, TGithubEnabledRepository } from "@plane/types";
+import type { TApiError, TAvailableGithubRepository, TGithubEnabledRepository } from "@plane/types";
 // components
 import { SettingsHeading } from "@/components/settings/heading";
 // services
@@ -25,6 +25,12 @@ import { RegisterRepositoryModal } from "./register-repository-modal";
 import { RepositoryListItem } from "./repository-list-item";
 
 const githubSyncService = new GithubSyncService();
+
+/** Why GitHub refuses this installation, in the server's words. Without a `code`, `error` is not meant for the user. */
+const getInstallationError = (error: unknown): string | undefined => {
+  const data = (error as TApiError | undefined)?.data;
+  return data?.code && typeof data.error === "string" ? data.error : undefined;
+};
 
 type Props = {
   workspaceSlug: string;
@@ -146,7 +152,10 @@ export function RepositoriesPanel(props: Props) {
       setToast({
         type: "error",
         title: t("common.error"),
-        message: firstMessage ?? t("workspace_settings.settings.github.repositories.save_failed"),
+        message:
+          firstMessage ??
+          getInstallationError(error) ??
+          t("workspace_settings.settings.github.repositories.save_failed"),
       });
     } finally {
       setIsSaving(false);
@@ -233,7 +242,8 @@ export function RepositoriesPanel(props: Props) {
             <div>
               <h6 className="text-14 font-medium">{t("common.something_went_wrong")}</h6>
               <p className="text-13 text-tertiary">
-                {t("workspace_settings.settings.github.repositories.errors.load_failed")}
+                {getInstallationError(availableError) ??
+                  t("workspace_settings.settings.github.repositories.errors.load_failed")}
               </p>
             </div>
             <Button
