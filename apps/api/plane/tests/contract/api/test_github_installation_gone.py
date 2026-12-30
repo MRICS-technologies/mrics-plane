@@ -10,16 +10,23 @@ token mint, token cache and the retry on a 401 included.
 """
 
 import re
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 import requests
 from django.core.cache import cache
+from django.utils import timezone
 
+from plane.db.models import Issue, Project, ProjectMember
+from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
+from plane.db.models.integration.github_sync import RepoProjectMapping
 from plane.services.github.client import GitHubClient, GitHubInstallationUnavailable
-from plane.tests.contract.api.test_github_setup_flow import _FakeResponse
+from plane.services.github.installations import mapping_installations
+from plane.tests.contract.api.test_github_setup_flow import _FakeResponse, second_workspace  # noqa: F401
 
 INSTALLATION_ID = 92001
+REPOSITORY_ID = 93001
 SUSPENDED_BODY = {"message": "This installation has been suspended"}
 
 
@@ -66,6 +73,58 @@ def github():
     ):
         yield fake
     cache.clear()
+
+
+def _project(workspace, user, identifier="TP"):
+    project = Project.objects.create(name=identifier, identifier=identifier, workspace=workspace, created_by=user)
+    ProjectMember.objects.create(workspace=workspace, project=project, member=user, role=20)
+    return project
+
+
+@pytest.fixture
+def project(db, workspace, create_user):
+    return _project(workspace, create_user)
+
+
+@pytest.fixture
+def issue(project, create_user):
+    return Issue.objects.create(name="Item", project=project, workspace=project.workspace, created_by=create_user)
+
+
+@pytest.fixture
+def installation(workspace):
+    return GithubAppInstallation.objects.create(
+        workspace=workspace, installation_id=INSTALLATION_ID, account_login="acme"
+    )
+
+
+@pytest.fixture
+def repository(installation):
+    return GithubEnabledRepository.objects.create(
+        installation=installation, github_repository_id=REPOSITORY_ID, full_name="acme/widgets"
+    )
+
+
+def _map(project, repository, **kwargs):
+    return RepoProjectMapping.objects.create(
+        project=project,
+        repository=repository,
+        github_installation_id=repository.installation.installation_id,
+        github_repo=repository.full_name,
+        **kwargs,
+    )
+
+
+@pytest.fixture
+def mapping(project, repository):
+    return _map(project, repository, is_default=True, base_branch="dev")
+
+
+@pytest.fixture
+def legacy_mapping(project):
+    return RepoProjectMapping.objects.create(
+        project=project, github_installation_id=INSTALLATION_ID, github_repo="acme/widgets", base_branch="dev"
+    )
 
 
 def _cache_token(installation_id=INSTALLATION_ID):
@@ -130,3 +189,52 @@ class TestGitHubClientInstallationUnavailable:
         assert refusal.value.code == "github_app_not_installed"
         assert len(github.calls) == 1
         assert github.minted == [INSTALLATION_ID]
+
+
+NOW = timezone.now()
+
+
+@pytest.mark.contract
+@pytest.mark.django_db
+class TestMappingInstallations:
+    @pytest.mark.parametrize("kind", ["mapping", "legacy_mapping"])
+    @pytest.mark.parametrize(
+        "state, code",
+        [
+            ({}, None),
+            ({"is_active": False, "suspended_at": NOW}, "github_app_suspended"),
+            ({"is_active": False}, "github_app_not_installed"),
+            # What the uninstall webhook leaves behind.
+            ({"is_active": False, "suspended_at": NOW, "deleted_at": NOW}, "github_app_not_installed"),
+        ],
+    )
+    def test_the_installation_row_decides(self, request, installation, kind, state, code):
+        mapping = request.getfixturevalue(kind)
+        GithubAppInstallation.all_objects.filter(pk=installation.pk).update(**state)
+        mapping = RepoProjectMapping.objects.get(pk=mapping.pk)
+        assert mapping_installations([mapping]) == {mapping.id: (installation, code)}
+
+    def test_a_legacy_mapping_without_a_row_is_left_to_github(self, legacy_mapping, second_workspace):  # noqa: F811
+        # The other workspace's history with the same installation says nothing here.
+        GithubAppInstallation.objects.create(
+            workspace=second_workspace,
+            installation_id=INSTALLATION_ID,
+            account_login="acme",
+            is_active=False,
+            deleted_at=NOW,
+        )
+        assert mapping_installations([legacy_mapping]) == {legacy_mapping.id: (None, None)}
+
+    def test_a_legacy_mapping_takes_the_live_row_else_the_one_deleted_last(self, legacy_mapping, workspace):
+        def row(**kwargs):
+            return GithubAppInstallation.objects.create(
+                workspace=workspace, installation_id=INSTALLATION_ID, account_login="acme", **kwargs
+            )
+
+        last = row(is_active=False, deleted_at=NOW)
+        row(is_active=False, deleted_at=NOW - timedelta(days=1))
+        assert mapping_installations([legacy_mapping])[legacy_mapping.id] == (last, "github_app_not_installed")
+
+        live = row()
+        row(is_active=False, deleted_at=NOW + timedelta(days=1))
+        assert mapping_installations([legacy_mapping])[legacy_mapping.id] == (live, None)

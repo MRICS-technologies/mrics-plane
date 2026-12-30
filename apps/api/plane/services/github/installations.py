@@ -2,21 +2,62 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-"""Shared soft-delete for GitHub installations and everything under them.
+"""The life of a GitHub installation row and of everything under it.
 
-Callers must pass a queryset/iterable of ``GithubAppInstallation`` -- never
-call ``.delete()`` on these models: ``SoftDeleteModel.delete()`` dispatches
-the ``soft_delete_related_objects`` Celery cascade (`plane/db/mixins.py:78`),
-which is unrelated to and far broader than what disconnect/reset need. Every
-row here is soft-deleted with a raw ``.update()`` instead.
+Never call ``.delete()`` on these models: ``SoftDeleteModel.delete()``
+dispatches the ``soft_delete_related_objects`` Celery cascade
+(`plane/db/mixins.py:78`), which is unrelated to and far broader than what is
+needed here. Every row is soft-deleted with a raw ``.update()`` instead.
 """
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from plane.db.models.integration.github_app import GithubAppInstallation, GithubEnabledRepository
 from plane.db.models.integration.github_sync import IssueGitLink, ProjectTeamRepository, RepoProjectMapping
+from plane.services.github.client import GITHUB_APP_NOT_INSTALLED, GITHUB_APP_SUSPENDED
+
+
+def installation_error(installation):
+    """Why `installation` cannot be used (a `GITHUB_APP_*` code), or None."""
+    # `deleted_at` first: the uninstall webhook sets `suspended_at` too.
+    if installation.deleted_at:
+        return GITHUB_APP_NOT_INSTALLED
+    if installation.is_active:
+        return None
+    return GITHUB_APP_SUSPENDED if installation.suspended_at else GITHUB_APP_NOT_INSTALLED
+
+
+def mapping_installations(mappings) -> dict:
+    """`{mapping.id: (installation row or None, error code or None)}`.
+
+    The mapping's repository names its installation. A legacy mapping has no
+    repository, only GitHub's installation id: that is looked up among its
+    workspace's rows, all legacy mappings in one query. Without any row the
+    mapping counts as connected and GitHub decides.
+
+    Several mappings: pass them with `select_related("repository__installation")`.
+    """
+    legacy = [mapping for mapping in mappings if not mapping.repository_id]
+    legacy_rows = {}
+    if legacy:
+        rows = GithubAppInstallation.all_objects.filter(
+            workspace_id__in={mapping.workspace_id for mapping in legacy},
+            installation_id__in={mapping.github_installation_id for mapping in legacy},
+        ).order_by(F("deleted_at").desc(nulls_first=True))
+        # The live row comes first, then the one deleted last.
+        for row in rows:
+            legacy_rows.setdefault((row.workspace_id, row.installation_id), row)
+
+    result = {}
+    for mapping in mappings:
+        if mapping.repository_id:
+            installation = mapping.repository.installation
+        else:
+            installation = legacy_rows.get((mapping.workspace_id, mapping.github_installation_id))
+        result[mapping.id] = (installation, installation_error(installation) if installation else None)
+    return result
 
 
 def soft_delete_installations(installations, *, include_git_links: bool = False) -> dict:
