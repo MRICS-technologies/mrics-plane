@@ -319,6 +319,26 @@ class TestMappingInstallations:
         )
         assert mapping_installations([legacy_mapping]) == {legacy_mapping.id: (None, None)}
 
+    def test_a_row_that_moved_to_another_workspace_counts_as_not_installed(
+        self,
+        github,
+        session_client,
+        webhook,
+        project,
+        issue,
+        mapping,
+        installation,
+        second_workspace,  # noqa: F811
+    ):
+        # Disconnected here, then the same installation connected over there.
+        GithubAppInstallation.objects.filter(pk=installation.pk).update(workspace=second_workspace)
+        url = _create_branch_url(project.workspace.slug, project.id, issue.id)
+        response = session_client.post(url, {"branch_name": "feature/tp-1"}, format="json")
+        assert (response.status_code, response.data) == (409, NOT_INSTALLED)
+        assert github.minted == github.calls == []
+        assert _listed_connections(session_client, project) == {"acme/widgets": False}
+        assert GithubAppInstallation.objects.get().is_active
+
     def test_a_legacy_mapping_takes_the_live_row_else_the_one_deleted_last(self, legacy_mapping, workspace):
         def row(**kwargs):
             return GithubAppInstallation.objects.create(

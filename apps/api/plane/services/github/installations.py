@@ -33,7 +33,8 @@ def installation_error(installation):
 def mapping_installations(mappings) -> dict:
     """`{mapping.id: (installation row or None, error code or None)}`.
 
-    The mapping's repository names its installation. A legacy mapping has no
+    The mapping's repository names its installation; when that row has moved to
+    another workspace, it is gone for this one. A legacy mapping has no
     repository, only GitHub's installation id: that is looked up among its
     workspace's rows, all legacy mappings in one query. Without any row the
     mapping counts as connected and GitHub decides.
@@ -55,6 +56,9 @@ def mapping_installations(mappings) -> dict:
     for mapping in mappings:
         if mapping.repository_id:
             installation = mapping.repository.installation
+            if installation.workspace_id != mapping.workspace_id:
+                result[mapping.id] = (None, GITHUB_APP_NOT_INSTALLED)
+                continue
         else:
             installation = legacy_rows.get((mapping.workspace_id, mapping.github_installation_id))
         result[mapping.id] = (installation, installation_error(installation) if installation else None)
