@@ -47,7 +47,9 @@ from plane.tests.contract.api.test_github_sync import (
     _configure_webhook_app,
     _create_branch_url,
     _mappings_url,
+    _post_signed_webhook,
     _post_signed_webhook_event,
+    _pull_request_payload,
 )
 
 APP_ID = "123456"  # What `_configure_webhook_app` stores.
@@ -811,6 +813,14 @@ class TestReinstall:
         )
         assert response.status_code == 201
         assert self.github.minted == [NEW_INSTALLATION_ID]
+
+    def test_a_pull_request_links_to_its_issue_again(self, api_client, issue, repository, mapping):
+        new = self._reinstall(_github_repo())
+        title = f"TP-{issue.sequence_id} implement"
+        payload = _pull_request_payload(new, repository, title=title, head="feature/widgets")
+        assert _post_signed_webhook(api_client, payload, _configure_webhook_app(), "pr-17").status_code == 200
+        link = IssueGitLink.objects.get()
+        assert (link.issue_id, link.kind, link.github_repo, link.pr_number) == (issue.id, "pr", "acme/widgets", 17)
 
     def test_a_broken_private_key_connects_nothing(self, installation):
         self.webhook("deleted")
